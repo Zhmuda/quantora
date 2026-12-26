@@ -1,0 +1,210 @@
+import os
+import time
+import unittest
+from dataclasses import asdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+try:
+    from fastapi.testclient import TestClient
+except (ImportError, RuntimeError):
+    raise unittest.SkipTest("Установите web и test")
+
+from investment_analyst import web
+from investment_analyst.memory import ForecastMemory
+from investment_analyst.demo import demo_snapshot
+
+
+def answer(model, messages, *, schema):
+    fields = schema["properties"]
+    if "argument" in fields:
+        return dict(argument="Довод", evidence=["Цена"], invalidation="Падение")
+    if "checks" in fields:
+        return dict(severity="low", checks=["Объём"], rationale="Данные есть")
+    if "conflicts" in fields:
+        return dict(conflicts=[])
+    if "thesis" in fields:
+        return dict(signal="BUY", confidence=.8, thesis="Рост", required_checks=["Цена"])
+    return dict(signal="BUY", confidence=.8, rationale="Рост", evidence=["Цена"], risks=[], assumptions=[])
+
+
+class WebTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "test.db"
+        for mock in (patch.dict(os.environ, OPENROUTER_API_KEY="fake", T_INVEST_SANDBOX_TOKEN="fake", OPENROUTER_PROXY="localhost:80"),
+                     patch.object(web, "ForecastMemory", lambda: ForecastMemory(self.path)),
+                     patch.object(web.OpenRouterClient, "complete_json", side_effect=answer)):
+            self.router = mock.start()
+            self.addCleanup(mock.stop)
+        self.client = TestClient(web.app, base_url="http://localhost", headers={"x-trade-ui": "1"})
+        self.addCleanup(self.client.close)
+
+    def run_job(self, **params):
+        if not any(k in params for k in ("snapshot","contract","candidates")):
+            params["snapshot"] = dict(asdict(demo_snapshot()),symbol="TEST")
+        started = self.client.post("/api/jobs", json=params)
+        self.assertEqual(started.status_code, 202)
+        for _ in range(100):
+            job = self.client.get("/api/jobs/"+started.json()["id"]).json()
+            if job["state"] != "running":
+                return job
+            time.sleep(.01)
+        self.fail("Job timed out")
+
+    def test_default_and_fallback(self):
+        self.assertEqual(web.defaults["bear"], "particle-ai/particle-1:free")
+        def retry(*args, **kwargs):
+            if self.router.call_count in (2, 3):
+                raise RuntimeError("OpenRouter HTTP 504")
+            return answer(*args, **kwargs)
+        self.router.side_effect = retry
+        with patch("investment_analyst.llm.time.sleep"):
+            job = self.run_job(models=dict(web.defaults, technical="liquid/lfm-3-1.7b:free"))
+        self.assertEqual(job["state"], "done")
+        self.assertEqual(job["total"], 10)
+        self.assertEqual(len(job["events"]), 12)
+        self.assertEqual(job["events"][0]["model"], "liquid/lfm-3-1.7b:free")
+        self.assertEqual(job["events"][3]["model"], "openrouter/free")
+        self.assertTrue(self.path.exists())
+
+    def test_contract(self):
+        from dataclasses import replace
+        self.assertEqual(self.client.post("/api/jobs",json={}).status_code,400)
+        self.assertEqual(self.client.post("/api/jobs",json={"contract":"AMD"}).status_code,400)
+        sample = replace(demo_snapshot(),symbol="AMDPERPA", news_items=(), news_sentiment=None,
+                         pe=None,sector_pe=None,revenue_growth_pct=None,debt_to_equity=None,
+                         market_context='{"type":"SPBDMFUT","IMOEX_20_sessions":null}')
+        with patch.object(web.neo,"prepare",return_value=sample) as prepare:
+            job = self.run_job(contract="AMDperpA",rounds=2,news_ids=[])
+        prepare.assert_called_once_with("AMDPERPA",news_ids=[])
+        self.assertEqual(job["state"],"done")
+        self.assertEqual(job["total"],9)
+        self.assertEqual(len(job["report"]["debate"]),4)
+        self.assertEqual(self.client.get("/api/history").json()["forecasts"][0]["symbol"],"AMDPERPA")
+        for call in self.router.call_args_list:
+            self.assertIn("SPBDMFUT",call.args[1][0]["content"])
+
+    def test_unknown_ticker(self):
+        with patch.object(web.TInvestMarketDataAdapter, "fetch", side_effect=web.UnknownTicker()):
+            for ticker in ["UNKNOWN","UNKNOWNPERPA"]:
+                r = self.client.get("/api/quotes/"+ticker)
+                self.assertEqual(r.status_code,404)
+                self.assertEqual(r.json()["detail"],"По данному тикеру ничего не нашлось.")
+
+    def test_journal(self):
+        snapshot = dict(asdict(demo_snapshot()), symbol="TEST")
+        job = self.run_job(snapshot=snapshot, rounds=0)
+        self.assertEqual(job["total"], 5)
+        self.assertEqual(self.client.get("/api/history/1").json()["execution"]["events"], job["events"])
+        self.assertEqual(self.client.post("/api/history/1", json={"price":123}).status_code, 400)
+        summary = self.client.get("/api/history").json()
+        self.assertEqual(summary["evaluated"], 0)
+        self.assertEqual(summary["forecasts"][0]["confidence"], .8)
+        self.assertIsNone(summary["forecasts"][0]["risk"])
+        self.run_job(snapshot=snapshot, rounds=2)
+        latest = self.client.get("/api/history").json()["forecasts"][0]
+        self.assertEqual(latest["risk"], "low")
+        self.assertNotIn("report", latest)
+
+    def test_rejected(self):
+        for params in (dict(rounds=4), dict(models=dict(web.defaults, bull="paid")), dict(snapshot={})):
+            self.assertGreaterEqual(self.client.post("/api/jobs", json=params).status_code, 400)
+        self.router.assert_not_called()
+        self.router.side_effect = RuntimeError("OpenRouter HTTP 401")
+        self.assertEqual(self.run_job()["state"], "error")
+        self.assertEqual(self.router.call_count, 1)
+
+    def test_bank_without_sentiment(self):
+        data = dict(asdict(demo_snapshot()), symbol="TEST", news_sentiment=None,
+                    operating_income_growth_pct=7, revenue_growth_pct=None,
+                    debt_to_equity=None, financial_context="МСФО 2025")
+        result = self.run_job(snapshot=data)
+        self.assertEqual(result["state"], "done")
+        fund = self.router.call_args_list[2].args[1][1]["content"]
+        self.assertIn("МСФО 2025", fund)
+        self.assertNotIn("debt_to_equity", fund)
+
+    def test_sources(self):
+        from investment_analyst.research import financials, headlines, sector_pe, MSK
+        from datetime import datetime
+        from bs4 import BeautifulSoup
+        news = BeautifulSoup('<ul class="temp_headers"><li>31/12 <a href="/blog/1.php">Тест</a></li>'
+                             '<li>31/12 <a href="/blog/2.php">Тест</a></li>'
+                             '<li>11/11 <a href="/blog/3.php">Архив</a></li></ul>', "html.parser")
+        items = headlines(news, datetime(2026, 1, 1, tzinfo=MSK))
+        self.assertEqual([i["date"] for i in items], ["2025-12-31"])
+        rows = {"revenue": ["100","110","130"], "debt":["","","5"], "net_assets":["","","20"],
+                "p_e":["","","4,5"],"currency":["RUB"]*3}
+        page = '<title>Тест (TEST)</title><table><tr class="header_row"><td>2024</td><td>2025</td><td>LTM</td></tr>'
+        for k, vals in rows.items():
+            page += f'<tr field="{k}">'+''.join(f'<td>{v}</td>' for v in vals)+'</tr>'
+        metrics, _ = financials(BeautifulSoup(page+'</table>', "html.parser"), "TEST")
+        self.assertEqual(metrics, dict(pe=4.5,revenue_growth_pct=10,debt_to_equity=.25))
+        table = '<table><tr><th>Тикер</th><th>P/E</th><th>отчет</th></tr>'
+        for k,v in zip(["TEST","A","B","C","D"],[7,3,4,9,-10]):
+            table += f'<tr><td>{k}</td><td>{v}</td><td>LTM-МСФО</td></tr>'
+        self.assertEqual(sector_pe(BeautifulSoup(table+"</table>", "html.parser"), "TEST"), (4,3))
+
+    def test_queue_and_horizons(self):
+        from dataclasses import replace
+        from datetime import date
+        with patch.object(web, "prepare", side_effect=[
+                ValueError("Сигнал изменился"),
+                (replace(demo_snapshot(), symbol="TEST"), {"side": "LONG", "target": 130})]):
+            job = self.run_job(candidates=[dict(symbol="OLD", side="SHORT"), dict(symbol="TEST", side="LONG")],
+                               rounds=2, horizon=7)
+        self.assertEqual([child["state"] for child in job["queue"]], ["error", "done"])
+        self.assertEqual(len(job["queue"][1]["report"]["debate"]), 4)
+        self.assertEqual(self.router.call_count, 10)
+        for call in self.router.call_args_list:
+            self.assertIn("днях — 7.", call.args[1][0]["content"])
+        self.assertIn("scenario_to_challenge", self.router.call_args_list[-1].args[1][1]["content"])
+        with ForecastMemory(self.path) as memory:
+            item = memory.summary()["forecasts"][0]
+            self.assertEqual((date.fromisoformat(item["due"])-date.fromisoformat(item["created"])).days, 7)
+            self.assertEqual(memory.report(1)["horizon"], 7)
+        self.assertEqual(self.client.post("/api/jobs", json={"horizon": 8}).status_code, 422)
+        for h in [3,14,30,90]:
+            self.assertEqual(self.run_job(horizon=h)["report"]["horizon"], h)
+
+    def test_manual_experiments_keep_pause(self):
+        from dataclasses import replace
+        from datetime import timedelta
+        from investment_analyst import manual, paper
+        from investment_analyst.market import Candle
+        with patch.object(paper,"PATH",self.path.with_name("manual.db")):
+            manual.setup()
+            paper.configure(True)
+            paper.configure(False)
+            picks = [dict(symbol="SBER",side="LONG"),dict(symbol="GAZP",side="SHORT")]
+            self.assertEqual(self.client.post("/api/experiments",json={"picks":picks*2}).status_code,400)
+            def prepare(pick,horizon,manual_run):
+                self.assertTrue(manual_run)
+                if pick.symbol=="GAZP":
+                    raise ValueError("Нет новостей или МСФО")
+                return replace(demo_snapshot(),symbol=pick.symbol),dict(
+                    price=118,symbol=pick.symbol,side=pick.side,score=1,horizon=horizon,target=125,stop=110)
+            with patch.object(web,"prepare",side_effect=prepare):
+                for _ in range(2):
+                    response = self.client.post("/api/experiments",json=dict(name="TEST",picks=picks))
+                    self.assertEqual(response.status_code,202)
+                    for _ in range(200):
+                        if not web.paper_running:
+                            break
+                        time.sleep(.01)
+                    self.assertFalse(web.paper_running)
+            data = self.client.get("/api/experiments").json()
+            self.assertEqual(len(data),2)
+            self.assertEqual([i["state"] for i in data[0]["items"]],["pending","error"])
+            self.assertEqual(self.client.get("/api/experiments/items/1").json()["signal"],"BUY")
+            self.assertFalse(paper.enabled())
+            self.assertEqual(paper.summary()["items"],[])
+            t = paper.now()+timedelta(days=1)
+            with patch.object(manual,"TInvestMarketDataAdapter") as adapter:
+                adapter.return_value.history.return_value = [Candle(t,124,100,126,117,118)]
+                manual.reconcile(t+timedelta(days=1))
+                self.assertEqual(manual.runs()[0]["items"][0]["outcome"]["reason"],"target")
+            self.assertFalse(paper.enabled())

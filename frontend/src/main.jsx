@@ -1,0 +1,416 @@
+import { Consensus } from "./Insights";
+import { Moon, Sun } from "lucide-react";
+import React, { useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  Info,
+  Newspaper,
+  ChartColumn,
+  Scale,
+  TrendingUp,
+  TrendingDown,
+  ShieldAlert,
+  Layers,
+  ChevronDown,
+  Check,
+  MessagesSquare,
+  CalendarDays,
+} from "lucide-react";
+import "@fontsource-variable/manrope/index.css";
+import Workspace, { Log } from "./Workspace";
+
+import "./style.css";
+
+const roles = {
+  macro: [Activity, "Макроэкономика", "Индекс и внешние события"],
+  technical: [Activity, "Технический анализ", "Цена, тренд и объём торгов"],
+  news: [Newspaper, "Анализ новостей", "События и их влияние на цену"],
+  fundamental: [
+    ChartColumn,
+    "Фундаментальный анализ",
+    "Оценка компании, выручка и долг",
+  ],
+};
+const levels = { high: "Высокий", medium: "Средний", low: "Низкий" };
+const signals = { HOLD: "Удерживать", BUY: "Покупать", SELL: "Продавать" };
+const percent = (n) => Math.round(n * 100) + "%";
+const list = (a) => (
+  <ul>
+    {a.map((x, i) => (
+      <li key={i}>{x}</li>
+    ))}
+  </ul>
+);
+function Wave() {
+  return (
+    <svg
+      className="wave"
+      aria-hidden="true"
+      viewBox="0 0 800 270"
+      preserveAspectRatio="none"
+    >
+      <defs>
+        <linearGradient id="ink">
+          <stop stopColor="#7061ff" stopOpacity="0" />
+          <stop offset=".42" stopColor="#826dff" />
+          <stop offset=".77" stopColor="#b7aaff" />
+          <stop offset="1" stopColor="#628aff" />
+        </linearGradient>
+      </defs>
+      {Array.from({ length: 59 }, (_, i) => (
+        <path
+          key={i}
+          fill="none"
+          stroke="url(#ink)"
+          strokeWidth=".95"
+          opacity={0.84 - i * 0.01}
+          d={`M0 ${155 + i * 2} C180 ${260 - i * 3} 230 ${45 + i * 4} 385 ${127 + i * 1.5} S605 ${-105 + i * 6} 840 ${91 + i * 2}`}
+        />
+      ))}
+    </svg>
+  );
+}
+function Turn({ t }) {
+  const up = t.side === "bull",
+    Icon = up ? TrendingUp : TrendingDown;
+  return (
+    <article className={up ? "up" : "down"}>
+      <strong>
+        <Icon size={21} />
+        {up ? "За рост" : "За снижение"}
+      </strong>
+      <p>{t.argument}</p>
+      <details>
+        <summary>Аргументы и условия пересмотра</summary>
+        {list(t.evidence)}
+        {t.invalidation}
+      </details>
+    </article>
+  );
+}
+function Report({ d }) {
+  const [round, setRound] = useState(1);
+  const rounds = d.debate?.length / 2 || 0;
+  const steps = d.opinions.map((o) => [
+    ...(o.agent === "fundamental" && /PERPA$/i.test(d.symbol)
+      ? [ChartColumn, "Анализ контракта", "Ликвидность и ограничения фьючерса"]
+      : roles[o.agent]),
+    <>
+      {o.signal} · Уверенность {percent(o.confidence)}
+      <p>{o.rationale}</p>Факты{list(o.evidence)}Риски{list(o.risks)}Допущения
+      {list(o.assumptions)}
+    </>,
+  ]);
+  steps.push([
+    Scale,
+    "Проверка противоречий",
+    "Критик сравнивает выводы аналитиков",
+    d.conflicts.length
+      ? d.conflicts.map((c, i) => (
+          <p key={i}>
+            <b>
+              {c.topic} · {levels[c.severity]} приоритет
+            </b>
+            <br />
+            {c.description} {c.question}
+          </p>
+        ))
+      : "Противоречий нет",
+  ]);
+  for (const t of d.debate || [])
+    steps.push([
+      t.side === "bull" ? TrendingUp : TrendingDown,
+      "Раунд " +
+        t.round_number +
+        " · " +
+        (t.side === "bull" ? "За рост" : "За снижение"),
+      t.side === "bull"
+        ? "Что может поддержать цену"
+        : "Что может вызвать падение",
+      <Turn t={t} />,
+    ]);
+  if (d.risk)
+    steps.push([
+      ShieldAlert,
+      "Оценка рисков",
+      "Что снижает надёжность прогноза",
+      d.risk.rationale,
+    ]);
+  steps.push([
+    Layers,
+    "Итог координатора",
+    "Как сформировалось решение",
+    d.thesis,
+  ]);
+  return (
+    <main id="overview">
+      <div className="heading">
+        <h1>
+          Анализ актива <span>{d.symbol.replace(/PERPA$/i, "perpA")}</span>
+        </h1>
+        <div>
+          <CalendarDays size={17} /> Горизонт{" "}
+          {Number.isInteger(d.horizon) ? d.horizon : 30} дн.{" "}
+        </div>
+      </div>
+      <section className="hero">
+        <Wave />
+        <div className="content">
+          <div className="label">Итоговое решение</div>
+          <h2>
+            {signals[d.signal]} <small>{d.signal}</small>
+          </h2>
+          <div className="stats">
+            <div>
+              Уверенность модели
+              <b>
+                {percent(d.confidence)}
+                <i>
+                  <em style={{ width: percent(d.confidence) }} />
+                </i>
+              </b>
+            </div>
+            <div>
+              Сила сигнала<b>{d.score.toFixed(2).replace(".", ",")}</b>
+            </div>
+            <div>
+              Уровень риска
+              <b>
+                <ShieldAlert size={20} />
+                {d.risk ? levels[d.risk.severity] : "Нет оценки"}
+              </b>
+            </div>
+          </div>
+        </div>
+        <div className="done">
+          <Check size={15} /> Анализ завершён
+        </div>
+      </section>
+      <Consensus opinions={d.opinions} />
+      {Number.isFinite(d.execution?.scenario?.target) && (
+        <section className="panel trace">
+          Исходный сценарий скринера · {String(d.execution.scenario.side)} ·
+          цена {Number(d.execution.scenario.price)} · цель{" "}
+          {d.execution.scenario.target} · стоп{" "}
+          {Number(d.execution.scenario.stop)} · риск / прибыль 1 :{" "}
+          {Number(d.execution.scenario.ratio)}
+        </section>
+      )}
+      {d.execution?.weights && (
+        <p>
+          Веса аналитиков ·{" "}
+          {Object.entries(d.execution.weights)
+            .map(
+              ([k, v]) =>
+                (({
+                  technical: "Техника",
+                  macro: "Макрофон",
+                  news: "Новости",
+                  fundamental: /PERPA$/i.test(d.symbol)?"Контракт":"Финансы",
+                })[k] || k) +
+                " × " +
+                Number(v).toFixed(2),
+            )
+            .join(" · ")}
+        </p>
+      )}
+      {d.execution?.events && (
+        <details className="panel trace">
+          <summary>
+            Модели и попытки запросов <ChevronDown size={16} />
+          </summary>
+          {typeof d.execution.financial_context === "string" && (
+            <p>{d.execution.financial_context}</p>
+          )}
+          {Array.isArray(d.execution.news) &&
+            list(d.execution.news.filter((x) => typeof x === "string"))}
+          <Log events={d.execution.events} />
+        </details>
+      )}
+      <div className="columns">
+        <section id="steps" className="panel">
+          <h3>
+            Этапы анализа{" "}
+            <small>
+              {steps.length} из {steps.length}
+            </small>
+          </h3>
+          {steps.map(([Icon, title, sub, body], i) => (
+            <details className="step" key={i}>
+              <summary>
+                <span className="icon">
+                  <Icon size={21} />
+                </span>
+                <span>
+                  <b>
+                    {i + 1}. {title}
+                  </b>
+                  <small>{sub}</small>
+                </span>
+                <Check className="check" size={18} />
+                <ChevronDown size={16} />
+              </summary>
+              <div className="body">{body}</div>
+            </details>
+          ))}
+        </section>
+        <aside>
+          {rounds > 0 && (
+            <section className="panel" id="debate">
+              <h3>
+                <MessagesSquare size={23} />
+                Дебаты агентов
+              </h3>
+              <div className="tabs">
+                {Array.from({ length: rounds }, (_, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={round === i + 1}
+                    onClick={() => setRound(i + 1)}
+                  >
+                    Раунд {i + 1}
+                  </button>
+                ))}
+              </div>
+              {d.debate
+                .filter((t) => t.round_number === round)
+                .map((t) => (
+                  <Turn key={round + t.side} t={t} />
+                ))}
+            </section>
+          )}
+          <section id="risk" className="panel">
+            <h3>
+              <ShieldAlert size={22} />
+              Что проверить
+            </h3>
+            {list([
+              ...new Set([...(d.risk?.checks || []), ...d.required_checks]),
+            ])}
+          </section>
+          <section className="panel">
+            <h3>
+              <Info size={21} />
+              Как читать результат
+            </h3>
+            Сила сигнала от −1 до +1 показывает, в какую сторону склоняются
+            аналитики. Ноль означает нейтральную оценку. Уверенность отражает
+            мнение модели и не гарантирует точность прогноза. Высокий риск
+            ограничивает решение до HOLD.
+          </section>
+        </aside>
+      </div>
+      <footer>
+        Аналитический отчёт · Не является индивидуальной инвестиционной
+        рекомендацией
+      </footer>
+    </main>
+  );
+}
+function App() {
+  const [dark, theme] = useState(
+    () => localStorage.getItem("kontur.theme") === "dark",
+  );
+  React.useLayoutEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    localStorage.setItem("kontur.theme", dark ? "dark" : "light");
+  }, [dark]);
+  const local = location.protocol === "file:";
+  const [page, go] = useState("assets");
+  const [origin, back] = useState("assets");
+  const [data, set] = useState(null),
+    [key, reset] = useState(0);
+  function show(d) {
+    back(["paper", "history", "company"].includes(page) ? page : "assets");
+    go("report");
+    set(d);
+    reset((k) => k + 1);
+
+    window.scrollTo(0, 0);
+  }
+  return (
+    <>
+      <header>
+        <nav>
+          <button className="brand" onClick={() => go("assets")}>
+            <span>
+              <Activity />
+            </span>
+            Quantora
+          </button>
+          {!local && (
+            <div className="sections">
+              {[
+                [
+                  "assets",
+                  "Анализ активов",
+                  ["assets", "company", "setup", "report", "history", "run"],
+                ],
+                ["ideas", "Поиск идей", ["ideas"]],
+                ["desk", "Рынок", ["desk", "strategies"]],
+                ["paper", "Эксперименты", ["paper", "books", "backtest"]],
+              ].map(([key, title, pages]) => (
+                <button
+                  key={key}
+                  aria-current={pages.includes(page) ? "page" : undefined}
+                  onClick={() => go(key)}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="navActions">
+            <button
+              className="theme"
+              aria-label="Тёмная тема"
+              title={dark ? "Светлая тема" : "Тёмная тема"}
+              aria-pressed={dark}
+              onClick={() => theme(!dark)}
+            >
+              {dark ? <Sun size={20} /> : <Moon size={20} />}
+            </button>
+          </div>
+        </nav>
+      </header>
+      {local && (
+        <div className="notice">
+          Для анализа откройте сайт через локальный сервер.
+        </div>
+      )}
+      {location.protocol !== "file:" && (
+        <Workspace show={show} page={page} go={go} />
+      )}
+      {data && page === "report" && (
+        <div>
+          {!local && (
+            <div className="returnbar">
+              <button onClick={() => go(origin)}>
+                ←{" "}
+                {
+                  {
+                    company: "К карточке актива",
+                    assets: "К списку активов",
+                    history: "К истории",
+                    paper: "К экспериментам",
+                    run: "К результатам запуска",
+                  }[origin]
+                }
+              </button>
+              {["overview", "steps", "debate", "risk"].map((id, i) =>
+                id === "debate" && !data.debate?.length ? null : (
+                  <a key={id} href={"#" + id}>
+                    {["Обзор", "Этапы", "Дебаты", "Риски"][i]}
+                  </a>
+                ),
+              )}
+            </div>
+          )}
+          <Report key={key} d={data} />
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

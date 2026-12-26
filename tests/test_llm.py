@@ -1,0 +1,129 @@
+import os
+import io
+import json
+import unittest
+from dataclasses import replace
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+from investment_analyst.demo import demo_snapshot
+from investment_analyst.llm import LLMCoordinator
+from investment_analyst.models import Signal
+from investment_analyst.openrouter import OpenRouterClient, OpenRouterModels
+
+
+OP = dict(signal="BUY", confidence=0.8, rationale="Рост", evidence=["Факт"],
+          risks=[], assumptions=[])
+FINAL = dict(signal="BUY", confidence=0.7, thesis="Рост", required_checks=["Цена"])
+CONFLICT = dict(topic="Цена", agents=["technical", "news"], description="Расхождение",
+                question="Проверить?", severity="high")
+
+
+def response(data):
+    content = data if isinstance(data, str) else json.dumps(data)
+    return io.BytesIO(json.dumps({"choices": [{"finish_reason": "stop",
+                                               "message": {"content": content}}]}).encode())
+
+
+class LLMTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("OPENROUTER_PROXY", None)
+        self.client = OpenRouterClient("test", OpenRouterModels.automatic())
+        self.team = LLMCoordinator(self.client)
+        mock = patch("investment_analyst.openrouter.urlopen")
+        self.http = mock.start()
+        self.addCleanup(mock.stop)
+
+    def run_team(self, review=None, final=FINAL):
+        self.http.side_effect = [response(x) for x in
+                                 (OP, OP, OP, review or {"conflicts": []}, final)]
+        return self.team.evaluate(demo_snapshot())
+
+    def test_five_requests(self):
+        result = self.run_team()
+        self.assertEqual(result.signal, Signal.BUY)
+        self.assertAlmostEqual(result.score, 0.8)
+        bodies = [json.loads(call.args[0].data) for call in self.http.call_args_list]
+        self.assertEqual(len(bodies), 5)
+        for body in bodies:
+            self.assertEqual(body["model"], "openrouter/free")
+            self.assertTrue(body["response_format"]["json_schema"]["strict"])
+            self.assertEqual(body["provider"]["max_price"]["completion"], 0)
+        self.assertNotIn("news_items", bodies[0]["messages"][1]["content"])
+        self.assertIn("news_items", bodies[1]["messages"][1]["content"])
+        self.assertEqual(len(result.opinions), 3)
+
+    def test_invalid_opinion(self):
+        for bad in ("junk", [], dict(OP, extra=True), dict(OP, confidence=True),
+                    dict(OP, confidence=1.1), dict(OP, signal="WAIT"), dict(OP, evidence=[])):
+            self.http.side_effect = [response(bad)]
+            result = self.team.evaluate(demo_snapshot())
+            self.assertEqual((result.signal, result.confidence), (Signal.HOLD, 0))
+            self.assertIn("technical", result.thesis)
+
+    def test_conflict_guard(self):
+        result = self.run_team({"conflicts": [CONFLICT]})
+        self.assertEqual(result.signal, Signal.HOLD)
+        self.assertEqual(result.conflicts[0].severity, "high")
+        self.assertIn("coordinator", result.thesis)
+
+    def test_bad_critic(self):
+        result = self.run_team({"conflicts": [dict(CONFLICT, agents=["unknown"])]})
+        self.assertIn("critic", result.thesis)
+        self.assertEqual(self.http.call_count, 4)
+
+    def test_rate_limit(self):
+        self.http.side_effect = HTTPError("url", 429, "secret", {}, None)
+        result = self.team.evaluate(demo_snapshot())
+        self.assertIn("429", result.thesis)
+        self.assertNotIn("secret", result.thesis)
+        self.assertEqual(result.signal, Signal.HOLD)
+
+    def test_paid_model_blocked(self):
+        with self.assertRaises(ValueError):
+            self.client.complete("paid/model", [])
+        self.http.assert_not_called()
+
+    def test_missing_data(self):
+        self.http.side_effect = [response(OP)]
+        result = self.team.evaluate(replace(demo_snapshot(), news_items=()))
+        self.assertEqual(result.signal, Signal.HOLD)
+        self.assertIn("news", result.thesis)
+
+    def test_research(self):
+        turn = dict(argument="A", evidence=["B"], invalidation="C")
+        risk = dict(severity="high", rationale="Риск", checks=["Проверка"])
+        self.http.side_effect = [response(x) for x in
+                                 (OP, OP, OP, {"conflicts": []}, turn, turn, turn, turn, risk, FINAL)]
+        team = LLMCoordinator(self.client, rounds=2)
+        result = team.evaluate(demo_snapshot())
+        self.assertFalse(team.failed)
+        self.assertEqual(result.signal, Signal.HOLD)
+        self.assertEqual([t.side for t in result.debate], ["bull", "bear"] * 2)
+        self.assertEqual(result.risk.severity, "high")
+        def context(index):
+            messages = json.loads(self.http.call_args_list[index].args[0].data)["messages"]
+            return json.loads(messages[1]["content"])
+        self.assertEqual(len(context(5)["debate"]), 1)
+        self.assertEqual(len(context(8)["debate"]), 4)
+        self.assertEqual(context(9)["risk"], risk)
+
+    @patch("investment_analyst.openrouter.HTTPSConnection")
+    def test_proxy(self, connection):
+        os.environ["OPENROUTER_PROXY"] = "user:pass@localhost:8123"
+        client = OpenRouterClient("test")
+        tunnel = connection.return_value
+        reply = response(OP)
+        reply.status = 200
+        tunnel.getresponse.return_value = reply
+        self.assertEqual(client.complete_json("openrouter/free", []), OP)
+        self.assertEqual(tunnel.set_tunnel.call_args.args, ("openrouter.ai", 443))
+        self.assertEqual(list(tunnel.set_tunnel.call_args.kwargs["headers"]), ["Proxy-Authorization"])
+        self.assertNotIn("proxy-authorization", str(tunnel.request.call_args).lower())
+        tunnel.request.side_effect = OSError("private")
+        with self.assertRaisesRegex(RuntimeError, "прокси"):
+            client.complete_json("openrouter/free", [])
+        self.http.assert_not_called()
