@@ -15,14 +15,19 @@ QUANTORA — ПЛАН РАЗВИТИЯ И ИНСТРУКЦИИ ДЛЯ CODEX
 
 Инструкции для Codex
 ---------------------
-Владелец разрешает Codex самостоятельно создавать коммиты и выполнять
-обычный git push в main для выполненных задач Quantora без повторного
-запроса разрешения на каждый коммит и push. Если в задаче указана другая
-ветка или владелец просит не публиковать изменения, следовать этой просьбе.
+Рабочая ветка Codex — dev. Владелец разрешает Codex самостоятельно
+создавать коммиты и выполнять обычный git push без дополнительного
+согласования только в dev. Если владелец просит не публиковать изменения,
+оставить их локально.
+
+Любое изменение main требует предварительного явного согласия владельца
+на конкретные изменения. Это касается коммитов, push и слияний, включая
+слияние pull request из dev. Разрешение на работу в dev не распространяется
+на main. Если согласия нет, оставить изменения в dev.
 
 Репозиторий    https://github.com/Zhmuda/quantora
 SSH origin     git@github.com:Zhmuda/quantora.git
-Ветка          main
+Рабочая ветка  dev
 Каталог WSL    /mnt/d/ProgaStaff/Backend_projects/trade_agentic_platform
 
 SSH-ключ уже есть на компьютере в профиле Windows. Windows OpenSSH
@@ -33,7 +38,9 @@ SSH-ключ уже есть на компьютере в профиле Windows
     git remote get-url --push origin
     git status --short --branch
     git fetch origin
-    git log --oneline --left-right HEAD...origin/main
+    git switch dev
+    git branch --show-current
+    git log --oneline --left-right HEAD...origin/dev
 
 Перед push сверить адрес с SSH origin выше. Проверить текущую ветку,
 входящие и исходящие коммиты. Сохранить чужие правки и не перезаписывать
@@ -51,9 +58,9 @@ SSH-ключ уже есть на компьютере в профиле Windows
     git diff --cached --check
     git diff --cached
     git commit -m "Update Quantora roadmap and Codex workflow"
-    git push origin main
+    git push origin dev
     git rev-parse HEAD
-    git ls-remote origin refs/heads/main
+    git ls-remote origin refs/heads/dev
     git status --short --branch
 
 После публикации сравнить локальный и удалённый хеши. Сообщить владельцу
