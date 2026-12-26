@@ -277,7 +277,7 @@ class LLMCoordinator:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pinned", action="store_true", help="Использовать модели из NEXT_STEPS.txt")
+    parser.add_argument("--pinned", action="store_true", help="Использовать закреплённые модели")
     parser.add_argument("--snapshot", help="JSON-файл с полями MarketSnapshot")
     parser.add_argument("--rounds", type=int, choices=range(4), default=2)
     parser.add_argument("--horizon", type=int, choices=HORIZONS, default=30)
