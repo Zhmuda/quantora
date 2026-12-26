@@ -1,0 +1,115 @@
+import os
+import unittest
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock, patch
+
+try:
+    from fastapi.testclient import TestClient
+except (ImportError, RuntimeError):
+    raise unittest.SkipTest("Установите web и test")
+
+from investment_analyst import anomalies, diagnostics, discovery, feed, intelligence, tape, web
+from investment_analyst.market import Candle
+from investment_analyst.tinvest import TInvestMarketDataAdapter
+
+
+class DataDesk(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path=Path(folder.name)
+        for mock in (patch.object(feed,"DB",self.path/"news.db"),patch.dict(os.environ,QUANTORA_ADMIN_PASSWORD="secret",TINVEST_TOKEN="test")):
+            mock.start()
+            self.addCleanup(mock.stop)
+        self.api=TestClient(web.app,base_url="http://localhost",headers={"x-trade-ui":"1","x-admin-password":"secret"})
+        self.addCleanup(self.api.close)
+        web.failures.clear()
+
+    def test_duplicates_and_conflict(self):
+        stamp=feed.now()
+        with patch.object(feed,"now",return_value=stamp):
+            for i,title in enumerate(["Сбер рекомендовал дивиденды","Сбер рекомендовал дивиденды","Сбер направит рекордную сумму на выплаты акционерам","Сбер отменил дивиденды"]):
+                feed.archive("SBER",[dict(url=f"https://example.org/{i}",source=str(i),title=title,date=stamp.isoformat())])
+            stories=web.stories("SBER")["groups"]
+        self.assertEqual(len(stories),2)
+        self.assertEqual(len(stories[-1]["links"]),3)
+        self.assertEqual(stories[0]["conflict"],stories[-1]["id"])
+        self.assertEqual(diagnostics.summary()["counts"]["duplicates"],1)
+        with feed.database() as db:
+            self.assertEqual(anomalies.daily(db,"SBER",stamp.isoformat())["total"],2)
+
+    def test_reactions_skip_gaps(self):
+        start=datetime(2026,1,15,10,30,tzinfo=timezone.utc)
+        event=dict(first="a",links=[dict(source=s,seen=start.isoformat()) for s in "ab"])
+        bars=[Candle(start.replace(minute=0)+timedelta(hours=i),100+i,10) for i in (0,1,26)]
+        a,b=intelligence.ranking([event],bars)
+        self.assertAlmostEqual(a["one"],1)
+        self.assertIsNone(a["day"])
+        self.assertEqual(b["first"],0)
+
+    def test_estimate_once(self):
+        body=dict(symbol="SBER",metric="Прибыль",period="2026",estimated=100,unit="млн",source="Тест")
+        self.assertEqual(self.api.post("/api/admin/estimate",json=body).status_code,200)
+        path="/api/admin/fact/1"
+        self.assertEqual(self.api.post(path,json=dict(actual=110)).json()[0]["actual"],110)
+        self.assertEqual(self.api.post(path,json=dict(actual=120)).status_code,409)
+        self.assertEqual(self.api.post("/api/admin/probe",json=dict(name="http://localhost")).status_code,400)
+        self.assertEqual(self.api.post("/api/admin/health",headers={"X-Admin-Password":"wrong"}).status_code,401)
+
+    def test_source_diagnostics(self):
+        with self.assertRaises(ValueError):
+            feed.fetch_source("SMART-LAB",Mock(side_effect=ValueError("private")))
+        item=diagnostics.summary()["sources"][0]
+        self.assertEqual(item["error"],"ValueError")
+        feed.fetch_source("SMART-LAB",lambda:[1,2])
+        item=diagnostics.summary()["sources"][0]
+        self.assertEqual(item["day"],2)
+        self.assertEqual(item["ok"],1)
+
+    def test_intraday_keeps_times(self):
+        client=TInvestMarketDataAdapter(cache_dir=self.path)
+        client.instrument=Mock(return_value={"uid":"test"})
+        rows=[dict(time=f"2025-01-12T10:0{i}:00Z",isComplete=i<2,volume="5",volumeBuy="3",volumeSell="2",
+                   **{k:{"units":"10"} for k in ("open","close","high","low")}) for i in range(3)]
+        client._post=Mock(return_value=dict(candles=rows))
+        bars=client.history("TEST",date(2025,1,12),date(2025,1,12),"1_MIN")
+        self.assertEqual(len(bars),2)
+        self.assertEqual(bars[0].volume_delta,1)
+        self.assertEqual(client._post.call_args.args[1]["interval"],"CANDLE_INTERVAL_1_MIN")
+
+    def test_flow(self):
+        bars=[Candle(feed.now(),100,10,101,99,100,1)]*20+[Candle(feed.now(),100,30,101,99,100,5)]
+        row=tape.metrics(dict(bids=[{"price":{"units":"10"},"quantity":3}],asks=[{"price":{"units":"11"},"quantity":1}]),[],bars)
+        self.assertEqual(row["imbalance"],50)
+        self.assertIn("поглощение",row["signals"][0]["signal"])
+        self.assertEqual(row["signals"][0]["delta"],9)
+        provider=Mock()
+        provider._cached.side_effect=[[dict(expirationDate="2027-03-01",classCode="SPBFUT",basicAsset="TEST",ticker="AB")],
+               dict(columns=["SECID","OPENPOSITION","SYSTIME"],data=[["AB",10,"now"]])]
+        self.assertEqual(tape.futures_interest(provider,"TEST","2026-12-01"),("AB",10,"now"))
+
+    def test_research_split(self):
+        start=date(2025,1,1)
+        rule=web.Rule(start=start,side="LONG",news=False,horizon=3,volume=1,z=1,move=10,
+                      low=0,high=100,stop=2,target=5,fee=.05,slippage=.05,borrow=20)
+        sample={start+timedelta(days=i):{} for i in range(120)}
+        self.assertEqual(len(discovery.candidates(rule)),12)
+        def compare(provider,rule,*,sample,until,cache):
+            self.assertLessEqual(max(sample),until)
+            return dict(trades=[dict(net=1)]*12)
+        with patch.object(discovery.laboratory,"compare",side_effect=compare) as call:
+            rows=discovery.evaluate(Mock(),discovery.candidates(rule),sample)
+            self.assertEqual(call.call_count,48)
+            self.assertEqual(rows[0]["status"],"Наблюдение")
+        with patch.object(discovery,"run") as run:
+            discovery.tick(web)
+            run.assert_not_called()
+
+    def test_stock_only(self):
+        with patch.object(web,"TInvestMarketDataAdapter") as mock:
+            mock.return_value.shares.return_value=[dict(ticker="SBER",classCode="TQBR")]
+            mock.return_value.neo_contracts.return_value=[dict(ticker="SKIP",assetType="TYPE_INDEX"),
+                                                        dict(ticker="AMDperpA",name="AMD",assetType="TYPE_SECURITY")]
+            self.assertEqual([r["symbol"] for r in web.universe()["rows"]],["AMDPERPA","SBER"])

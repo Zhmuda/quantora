@@ -26,7 +26,7 @@ def settle_bar(bar, direction, stop, target, due):
     return None
 
 
-def simulate(idea, bars, idx, fee, slippage, borrow):
+def simulate(idea, bars, idx, fee, slippage, borrow, *, signal_day=None):
     if idx+1 >= len(bars):
         return None
     first = bars[idx+1]
@@ -38,7 +38,7 @@ def simulate(idea, bars, idx, fee, slippage, borrow):
     entry = first.open*(1+direction*slippage/100)
     if not min(stop,target) < entry < max(stop,target):
         return None
-    signal = bars[idx].time.date()
+    signal = signal_day or bars[idx].time.date()
     due = signal + timedelta(days=idea["horizon"])
     for bar in bars[idx+1:]:
         result = settle_bar(bar, direction, stop, target, due)

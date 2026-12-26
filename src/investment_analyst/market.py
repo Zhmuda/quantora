@@ -14,6 +14,7 @@ class Candle:
     high: float | None = None
     low: float | None = None
     open: float | None = None
+    volume_delta: int | None = None
 
 
 @dataclass(frozen=True)

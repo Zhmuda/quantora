@@ -26,7 +26,7 @@ def send_digest(rows):
             raise ValueError()
 
 
-def sync(web, symbols, automatic=False):
+def sync(web, symbols, automatic=False, *, research_only=False):
     if not sync_lock.acquire(False):
         raise ValueError("Идёт сбор новостей")
     try:
@@ -38,8 +38,7 @@ def sync(web, symbols, automatic=False):
             smart = []
             if not neo(symbol):
                 try:
-                    page=research.fetch("/forum/news/"+symbol+"/")
-                    smart=research.headlines(page,stamp)
+                    smart=feed.fetch_source("SMART-LAB", lambda: research.headlines(research.fetch("/forum/news/"+symbol+"/"),stamp))
                 except Exception:
                     warnings.append(symbol+" · нет доступа к SMART-LAB")
             rows,ids=feed.merge(symbol,smart,warnings,posts)
@@ -73,8 +72,14 @@ def sync(web, symbols, automatic=False):
                         break
                     except Exception:
                         result["warnings"].append("Не удалось запустить анализ "+row["symbol"])
-        feed.put("latest",result)
+        if not research_only:
+            feed.put("latest",result)
+        feed.log("job","Сбор исследований" if research_only else "Мониторинг" if automatic else "Сбор вручную",
+                 not warnings,len(fresh),"; ".join(result["warnings"])[:300])
         return result
+    except Exception as exc:
+        feed.log("job","Сбор новостей",False,detail=type(exc).__name__)
+        raise
     finally:
         sync_lock.release()
 
@@ -94,6 +99,43 @@ async def monitor(web):
     while True:
         try:
             await asyncio.to_thread(tick,web)
+            await asyncio.to_thread(research_tick,web)
+            from . import discovery
+            await asyncio.to_thread(discovery.tick,web)
         except Exception:
             web.paper.logger.warning("Не удалось обновить архив")
         await asyncio.sleep(60)
+
+
+def research_tick(web):
+    from . import anomalies
+
+    cfg = feed.get("collector", {})
+    if not cfg.get("enabled"):
+        return
+    now = feed.now()
+    last = feed.get("research_last")
+    if last and now - datetime.fromisoformat(last["time"]) < timedelta(minutes=cfg["interval"]):
+        return
+    state = dict(time=now.isoformat(), warnings=[], added=0)
+    symbols = settings()["symbols"]
+    try:
+        result = sync(web, symbols, research_only=True)
+        state["warnings"].extend(result["warnings"])
+    except Exception:
+        state["warnings"].append("Сбор пропущен")
+        feed.put("research_last", state)
+        return
+    key = "research_calls_" + now.date().isoformat()
+    used = feed.get(key, 0)
+    if used < cfg["limit"]:
+        feed.put(key, used + 1)
+        try:
+            state["added"] = anomalies.score(symbols)
+        except Exception:
+            state["warnings"].append("Ошибка оценки Gemini")
+    try:
+        anomalies.scan(web.TInvestMarketDataAdapter(), symbols, feed.sources().get("crypto", []))
+    except Exception:
+        state["warnings"].append("Не удалось сохранить снимок")
+    feed.put("research_last", state)

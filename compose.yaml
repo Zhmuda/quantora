@@ -1,0 +1,31 @@
+services:
+  backend:
+    build:
+      context: .
+      target: backend
+    user: "1000:1000"
+    volumes:
+      - ./src:/app/src:ro
+      - ./.local:/app/.local
+      - ./.cache:/app/.cache
+      - ./reports:/app/reports:ro
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        read_only: true
+        bind:
+          create_host_path: false
+  frontend:
+    build:
+      context: .
+      target: frontend
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      API_TARGET: http://backend:8000
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/index.html:/app/index.html:ro
+      - ./frontend/vite.config.js:/app/vite.config.js:ro

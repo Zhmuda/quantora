@@ -39,7 +39,7 @@ ROLES = {
                     ("pe", "sector_pe", "revenue_growth_pct", "debt_to_equity")),
 }
 REVIEW = record(conflicts=array(record(
-    topic=TEXT, agents=array({"type": "string", "enum": list(ROLES)}),
+    topic=TEXT, agents=array({"type": "string", "enum": [*ROLES, "anomaly"]}),
     description=TEXT, question=TEXT, severity={"type": "string", "enum": ["low", "medium", "high"]})))
 DECISION = record(signal=SIGNAL, confidence=CONFIDENCE, thesis=TEXT, required_checks=TEXTS)
 
@@ -189,7 +189,7 @@ class LLMCoordinator:
             conflicts.append(Conflict(**{**item, "agents": agents}))
         return tuple(conflicts)
 
-    def evaluate(self, snapshot: MarketSnapshot) -> InvestmentConclusion:
+    def evaluate(self, snapshot: MarketSnapshot, *, anomaly=None) -> InvestmentConclusion:
         self.failed = False
         debate = []
         risk = None
@@ -212,6 +212,14 @@ class LLMCoordinator:
                     if not isinstance(market,dict) or not (market.get("IMOEX_20_sessions") or market.get("macro_headlines")):
                         continue
                 opinions.append(self.analyze(role, snapshot))
+            if anomaly:
+                role = "news"
+                answer = self._ask(role, "Ты отдельный аналитик новостных аномалий. Оцени Z, "
+                                   "покрытие, возможную реакцию цены и риск ложного сигнала. "
+                                   "Приведи факты в evidence.", anomaly, OPINION)
+                opinions.append(AgentOpinion("anomaly", Signal(answer["signal"]), answer["confidence"],
+                                             answer["rationale"], tuple(answer["evidence"]),
+                                             tuple(answer["risks"]), tuple(answer["assumptions"])))
             role = "critic"
             conflicts = self.review(opinions)
             context = {"symbol": snapshot.symbol, "opinions": [asdict(o) for o in opinions],

@@ -18,7 +18,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
-import Workspace, { Log } from "./Workspace";
+import Workspace, { AdminPage, Log } from "./Workspace";
 
 import "./style.css";
 
@@ -197,6 +197,10 @@ function Report({ d }) {
           {Number(d.execution.scenario.ratio)}
         </section>
       )}
+      {d.execution?.compare_scan && <details>
+        <summary>Сравнение вариантов · снимок №{d.execution.compare_scan}</summary>
+        {Object.entries(d.execution.comparisons).map(([k,v])=><p key={k}>{k} · {v??"Ошибка модели"}</p>)}
+      </details>}
       {d.execution?.weights && (
         <p>
           Веса аналитиков ·{" "}
@@ -321,6 +325,7 @@ function App() {
   const [origin, back] = useState("assets");
   const [data, set] = useState(null),
     [key, reset] = useState(0);
+  if (location.pathname === "/admin" || location.pathname === "/admin/") return <AdminPage />;
   function show(d) {
     back(["paper", "history", "company"].includes(page) ? page : "assets");
     go("report");
@@ -348,7 +353,7 @@ function App() {
                   ["assets", "company", "setup", "report", "history", "run"],
                 ],
                 ["ideas", "Поиск идей", ["ideas"]],
-                ["desk", "Рынок", ["desk", "strategies"]],
+                ["desk", "Рынок", ["desk", "strategies", "anomalies", "lab"]],
                 ["paper", "Эксперименты", ["paper", "books", "backtest"]],
               ].map(([key, title, pages]) => (
                 <button

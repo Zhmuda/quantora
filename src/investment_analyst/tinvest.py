@@ -99,23 +99,26 @@ class TInvestMarketDataAdapter:
             raise UnknownTicker(f"{symbol}@{class_code} — найдено акций: {len(matches)}")
         return matches[0]
 
-    def history(self, symbol, start, end):
-        """Completed daily OHLC bars for inclusive UTC dates."""
+    def history(self, symbol, start, end, interval="DAY"):
+        """Completed OHLC bars for inclusive UTC dates."""
         uid = self.instrument(symbol)["uid"]
+        span={"1_MIN":1,"5_MIN":2,"15_MIN":3,"HOUR":30,"4_HOUR":60,"DAY":365,"WEEK":365}[interval]
         left = datetime.fromisoformat(start.isoformat()).replace(tzinfo=timezone.utc)
-        until = datetime.fromisoformat(end.isoformat()).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        until = min(datetime.fromisoformat(end.isoformat()).replace(tzinfo=timezone.utc) + timedelta(days=1),
+                    datetime.now(timezone.utc))
         bars = {}
         while left < until:
-            right = min(until, left + timedelta(days=365))
+            right = min(until, left + timedelta(days=span))
 
             def load():
                 return self._post("MarketDataService/GetCandles", {
                     "instrumentId": uid, "from": left.isoformat(), "to": right.isoformat(),
-                    "interval": "CANDLE_INTERVAL_DAY", "limit": 400,
+                    "interval": "CANDLE_INTERVAL_"+interval, "limit": 2400,
                 }).get("candles", [])
 
-            name = f"history-{uid}-{left.date()}-{right.date()}.json"
-            for row in self._cached(name, 86400, load):
+            name = f"bars-{interval}-{uid}-{left.date()}-{right.date()}.json"
+            ttl=60 if right.date()>=datetime.now(timezone.utc).date() else 86400
+            for row in self._cached(name, ttl, load):
                 if not row.get("isComplete") or int(row["volume"]) <= 0:
                     continue
                 t = timestamp(row["time"])
@@ -124,9 +127,11 @@ class TInvestMarketDataAdapter:
                 o, h, low, close = (quotation(row[k]) for k in ("open","high","low","close"))
                 if not 0 < low <= min(o,close) <= max(o,close) <= h:
                     raise ValueError("Некорректная свеча")
-                bars[t.date()] = Candle(t, close, int(row["volume"]), h, low, o)
+                delta = (int(row["volumeBuy"])-int(row["volumeSell"])
+                         if row.get("volumeBuy") is not None and row.get("volumeSell") is not None else None)
+                bars[t] = Candle(t, close, int(row["volume"]), h, low, o, delta)
             left = right
-        return [bars[day] for day in sorted(bars)]
+        return [bars[t] for t in sorted(bars)]
 
     def closing_price(self, symbol, due):
         uid = self.instrument(symbol)["uid"]
