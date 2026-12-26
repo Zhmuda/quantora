@@ -18,9 +18,9 @@
     "semantic_hash": "ba2f880615e51276c10a8a7ab5526267"
   },
   "frontend/src/Desk.jsx": {
-    "mtime": 1798298096.9621813,
-    "seen": 1798310073.8341184,
-    "ast_hash": "56aa93569dbb5cafabe783a3fe5a89f5",
+    "mtime": 1798311326.7630687,
+    "seen": 1798311357.932835,
+    "ast_hash": "958f4decd5f23f901af3955d766e3957",
     "semantic_hash": ""
   },
   "frontend/src/Ideas.jsx": {
@@ -30,9 +30,9 @@
     "semantic_hash": "ec77c353df16f7005718dcbd97b3f0d5"
   },
   "frontend/src/Insights.jsx": {
-    "mtime": 1798298096.8301075,
-    "seen": 1798310073.834124,
-    "ast_hash": "0112124f75e2d05ac02cda4cf4639561",
+    "mtime": 1798311326.78053,
+    "seen": 1798311357.9328396,
+    "ast_hash": "57e685ff15c96e7ae74c4ba7bfde2605",
     "semantic_hash": ""
   },
   "frontend/src/Manual.jsx": {
@@ -54,21 +54,21 @@
     "semantic_hash": "32ab62e9e8826ae86119732327dd897d"
   },
   "frontend/src/Workspace.jsx": {
-    "mtime": 1798297245.287727,
-    "seen": 1798297276.5037935,
-    "ast_hash": "6913ce633e17f36aa4465a9622646b8f",
+    "mtime": 1798311326.8436935,
+    "seen": 1798311357.932853,
+    "ast_hash": "53176ed1ae807f377beaa0550a87e0d2",
     "semantic_hash": ""
   },
   "frontend/src/main.jsx": {
-    "mtime": 1798297245.2794614,
-    "seen": 1798297276.5037966,
-    "ast_hash": "a6a207d26719d1387c1e91aadc1bc1f7",
+    "mtime": 1798311326.8859787,
+    "seen": 1798311357.932857,
+    "ast_hash": "1a27a37bede173d29711b592bd8fd271",
     "semantic_hash": ""
   },
   "frontend/vite.config.js": {
-    "mtime": 1798295243.2638314,
-    "seen": 1798295259.7701676,
-    "ast_hash": "5fb27d4521c19c49c810fc1d2cfa4747",
+    "mtime": 1798311326.9246335,
+    "seen": 1798311357.9328592,
+    "ast_hash": "2202024dc8df82f821e21ccf97db4a1b",
     "semantic_hash": ""
   },
   "pyproject.toml": {
@@ -96,9 +96,9 @@
     "semantic_hash": "0b6bca7bb91c5ff2b8db661d50e799f3"
   },
   "src/investment_analyst/backtest.py": {
-    "mtime": 1798295809.1025188,
-    "seen": 1798296297.5899909,
-    "ast_hash": "632209443e1df56dd951fec55df9abbd",
+    "mtime": 1798311327.097062,
+    "seen": 1798311357.9328716,
+    "ast_hash": "39ad5d160af47ddf6d613ab8e07b2cca",
     "semantic_hash": ""
   },
   "src/investment_analyst/coordinator.py": {
@@ -120,15 +120,15 @@
     "semantic_hash": "f6ce52c2143f67e419249df77d2ef4c7"
   },
   "src/investment_analyst/events.py": {
-    "mtime": 1798297839.6834035,
-    "seen": 1798310073.8341806,
-    "ast_hash": "b26e0b4bf079bbebd3b27041032450f3",
+    "mtime": 1798311327.1453116,
+    "seen": 1798311357.9328837,
+    "ast_hash": "53ca5428d42943d6e679df613cb98d0c",
     "semantic_hash": ""
   },
   "src/investment_analyst/feed.py": {
-    "mtime": 1798298202.3397892,
-    "seen": 1798310073.834183,
-    "ast_hash": "ddd1f90c85a800e65171e88a426b2d4b",
+    "mtime": 1798311327.166658,
+    "seen": 1798311357.9328856,
+    "ast_hash": "ff66507ef490e5f963980a8d09d8b21b",
     "semantic_hash": ""
   },
   "src/investment_analyst/ideas.py": {
@@ -138,9 +138,9 @@
     "semantic_hash": "028907a58bd0f08c796753913fa390a5"
   },
   "src/investment_analyst/llm.py": {
-    "mtime": 1798296724.5623128,
-    "seen": 1798296866.309375,
-    "ast_hash": "d5df6e9291c78eb8e126ce6ea38f7645",
+    "mtime": 1798311327.2196674,
+    "seen": 1798311357.932894,
+    "ast_hash": "f589c3d548429622f65ddfbc9b929ea2",
     "semantic_hash": ""
   },
   "src/investment_analyst/manual.py": {
@@ -150,9 +150,9 @@
     "semantic_hash": "76b6a6a8bcd107c1f03f47126b9fdc32"
   },
   "src/investment_analyst/market.py": {
-    "mtime": 1798298343.2720482,
-    "seen": 1798310073.8341982,
-    "ast_hash": "34725ebaa4af2383df7f7b820701900f",
+    "mtime": 1798311327.24266,
+    "seen": 1798311357.932898,
+    "ast_hash": "61ac06446fd22fe5340775a695ee06b9",
     "semantic_hash": ""
   },
   "src/investment_analyst/memory.py": {
@@ -174,15 +174,15 @@
     "semantic_hash": "a561a6fc649cd53255011bab574ff503"
   },
   "src/investment_analyst/openrouter.py": {
-    "mtime": 1798297839.7063966,
-    "seen": 1798310073.834208,
-    "ast_hash": "9832f82fcaafc2f77fc5f09fdcf45da4",
+    "mtime": 1798311327.2617023,
+    "seen": 1798311357.9329062,
+    "ast_hash": "569f181ea3c85dda8499ad5452cffb23",
     "semantic_hash": ""
   },
   "src/investment_analyst/overview.py": {
-    "mtime": 1798310022.2236805,
-    "seen": 1798310073.8342106,
-    "ast_hash": "f404cd73439a24dbd24a4a8d1a170f6e",
+    "mtime": 1798311327.2805471,
+    "seen": 1798311357.9329085,
+    "ast_hash": "41435d0d066c3a5d687fd39a73ab5a87",
     "semantic_hash": ""
   },
   "src/investment_analyst/paper.py": {
@@ -216,9 +216,9 @@
     "semantic_hash": "98f0319ee38260c9f978198dc533d957"
   },
   "src/investment_analyst/tinvest.py": {
-    "mtime": 1798298343.2842002,
-    "seen": 1798310073.8342316,
-    "ast_hash": "a50a473d049c217d98f2b0bd9bc30549",
+    "mtime": 1798311327.3293884,
+    "seen": 1798311357.932925,
+    "ast_hash": "411cd07972373bda56737158664c123c",
     "semantic_hash": ""
   },
   "src/investment_analyst/walkforward.py": {
@@ -228,9 +228,9 @@
     "semantic_hash": "de8e84df9b15e709cce13d057cacc99e"
   },
   "src/investment_analyst/web.py": {
-    "mtime": 1798298202.3669415,
-    "seen": 1798310073.8342366,
-    "ast_hash": "4be3b5439193d403594542c45e94cc65",
+    "mtime": 1798311327.3493886,
+    "seen": 1798311357.932929,
+    "ast_hash": "958b8f5c85518db90ff63ac1b299fa7d",
     "semantic_hash": ""
   },
   "tests/test_backtest.py": {
@@ -258,9 +258,9 @@
     "semantic_hash": "8894f6b89bff2f17673ca78f038270cd"
   },
   "tests/test_integration.py": {
-    "mtime": 1798296835.1534574,
-    "seen": 1798296866.3095121,
-    "ast_hash": "3a82c567bd8ff88ae8803c92bc7dc48a",
+    "mtime": 1798311327.3892648,
+    "seen": 1798311357.932942,
+    "ast_hash": "fb1a90c03e371fbf58e6592635c27e6f",
     "semantic_hash": ""
   },
   "tests/test_llm.py": {
@@ -300,10 +300,10 @@
     "semantic_hash": "4e804042157853e612c36b27526f744f"
   },
   "AGENTS.md": {
-    "mtime": 1798293100.6957066,
-    "seen": 1798293258.630707,
-    "ast_hash": "9c9200425215c39e62e5f02c4a881233",
-    "semantic_hash": "9c9200425215c39e62e5f02c4a881233"
+    "mtime": 1798311326.645032,
+    "seen": 1798311357.9329576,
+    "ast_hash": "f2f67727bfb3c84903de790a601fb41e",
+    "semantic_hash": ""
   },
   "README.md": {
     "mtime": 1798296724.5523114,
@@ -318,87 +318,87 @@
     "semantic_hash": "63855b569dfe4818fa2883994bd085e3"
   },
   "compose.yaml": {
-    "mtime": 1798294994.1617115,
-    "seen": 1798295084.4335496,
-    "ast_hash": "ecb058152b953fd632c7d6cca97139d2",
+    "mtime": 1798311326.6705613,
+    "seen": 1798311357.932814,
+    "ast_hash": "c515bb58fde2f527dcc61c28ca538580",
     "semantic_hash": ""
   },
   "frontend/src/Lab.jsx": {
-    "mtime": 1798298096.9029486,
-    "seen": 1798310073.8341267,
-    "ast_hash": "3cc114e2985c253007e05eb2557e8c42",
+    "mtime": 1798311326.7980573,
+    "seen": 1798311357.932842,
+    "ast_hash": "d33d0cd86f9ff5b11126f7186b01e58c",
     "semantic_hash": ""
   },
   "src/investment_analyst/anomalies.py": {
-    "mtime": 1798297839.6963997,
-    "seen": 1798310073.8341632,
-    "ast_hash": "4f52f78e6ca172e871085a4ea3438e18",
+    "mtime": 1798311327.0779693,
+    "seen": 1798311357.93287,
+    "ast_hash": "b7a10043f0167e017712b8074c30a35e",
     "semantic_hash": ""
   },
   "src/investment_analyst/laboratory.py": {
-    "mtime": 1798297839.63844,
-    "seen": 1798310073.8341908,
-    "ast_hash": "b5415d7e0a71a7c89a5cb1ea0aae1c88",
+    "mtime": 1798311327.1976652,
+    "seen": 1798311357.932892,
+    "ast_hash": "4eb9b5f75a4f60b63b39b2eff834c3c5",
     "semantic_hash": ""
   },
   "src/investment_analyst/sources.py": {
-    "mtime": 1798296271.630824,
-    "seen": 1798296297.590057,
-    "ast_hash": "ce283acf42dad6beb4e1ba2f9b7d03c5",
+    "mtime": 1798311327.2935476,
+    "seen": 1798311357.932921,
+    "ast_hash": "75d642b8e938041815760f690fcc4038",
     "semantic_hash": ""
   },
   "tests/test_lab.py": {
-    "mtime": 1798297245.3182437,
-    "seen": 1798297276.5039217,
-    "ast_hash": "47dda51380964fb9b1c32925c85d55e6",
+    "mtime": 1798311327.402258,
+    "seen": 1798311357.9329436,
+    "ast_hash": "af360d9986076d7307c4a163c3a66af7",
     "semantic_hash": ""
   },
   "frontend/src/PriceChart.jsx": {
-    "mtime": 1798310022.6488738,
-    "seen": 1798310073.8341348,
-    "ast_hash": "7b9aa268343c293d3526b19c627d2913",
+    "mtime": 1798311326.8117287,
+    "seen": 1798311357.9328487,
+    "ast_hash": "648880100705fcaee1f5bb8448163d34",
     "semantic_hash": ""
   },
   "frontend/src/DataDesk.jsx": {
-    "mtime": 1798298343.3100219,
-    "seen": 1798310073.834115,
-    "ast_hash": "691fdd064c58d81c91c297b54a468aa7",
+    "mtime": 1798311326.7474985,
+    "seen": 1798311357.9328327,
+    "ast_hash": "920e2df84f54ca9f8e226c8afa5b70de",
     "semantic_hash": ""
   },
   "frontend/src/indicators.js": {
-    "mtime": 1798298096.988274,
-    "seen": 1798310073.834143,
-    "ast_hash": "5afcca2c2ca958037ad8a68c1c9744ae",
+    "mtime": 1798311326.8659787,
+    "seen": 1798311357.9328551,
+    "ast_hash": "0ac3c1871f22b7a95a251daaa063ec26",
     "semantic_hash": ""
   },
   "src/investment_analyst/diagnostics.py": {
-    "mtime": 1798297839.5953946,
-    "seen": 1798310073.8341734,
-    "ast_hash": "878bba0c6c4dfba6285de33711fa9faf",
+    "mtime": 1798311327.11206,
+    "seen": 1798311357.9328778,
+    "ast_hash": "d1c08fe87fd7b284fa4d90b2664e0969",
     "semantic_hash": ""
   },
   "src/investment_analyst/discovery.py": {
-    "mtime": 1798297839.5834043,
-    "seen": 1798310073.8341758,
-    "ast_hash": "8f65ecdd447ac6f779db61431f6ffd2d",
+    "mtime": 1798311327.1279454,
+    "seen": 1798311357.9328797,
+    "ast_hash": "69ce1b91467a00289869edfc6d3d3af6",
     "semantic_hash": ""
   },
   "src/investment_analyst/intelligence.py": {
-    "mtime": 1798298202.3297033,
-    "seen": 1798310073.834188,
-    "ast_hash": "783b571a5dfd25b37356077726668289",
+    "mtime": 1798311327.1816752,
+    "seen": 1798311357.9328902,
+    "ast_hash": "27afb39bd57f0ae8681686c1f52ba65c",
     "semantic_hash": ""
   },
   "src/investment_analyst/tape.py": {
-    "mtime": 1798298343.2977054,
-    "seen": 1798310073.8342288,
-    "ast_hash": "4d814c72ccea7eb4ec3871ac07b48558",
+    "mtime": 1798311327.308542,
+    "seen": 1798311357.9329228,
+    "ast_hash": "51fb1e0b7602643128ebf3d8d2e753e8",
     "semantic_hash": ""
   },
   "tests/test_data_desk.py": {
-    "mtime": 1798298394.307667,
-    "seen": 1798310073.8342438,
-    "ast_hash": "809b9edce55a499a171d3c593dcd98fe",
+    "mtime": 1798311327.3697312,
+    "seen": 1798311357.9329355,
+    "ast_hash": "531d7fa9fc689cdae6ad00fd5e8c898c",
     "semantic_hash": ""
   },
   "frontend/package-lock.json": {
