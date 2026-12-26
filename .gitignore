@@ -33,3 +33,7 @@ frontend/*.png
 .envrc
 
 frontend/src/demo.json
+
+# Local planning and input files
+/NEXT[_]STEPS.txt
+/examples/
