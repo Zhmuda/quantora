@@ -1053,3 +1053,57 @@ nav{flex-wrap:wrap;height:auto;padding:14px 0}
 .agentSettings summary svg:last-child{margin-left:auto}
 .agentSettings[open] summary svg:last-child{transform:rotate(180deg)}
 .workspace p.quoteError[role=alert]{color:var(--red);background:none;width:100%;padding:0;margin:12px 0;font-weight:700}
+
+.lab fieldset { border:0; padding:0; margin:0; min-width:0 }
+.labgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:14px; margin:20px 0 }
+.labgrid label { display:grid; align-content:start; min-width:0 }
+.lab textarea,.lab select,.lab input:not([type=checkbox]) { width:100%; max-width:100%; min-width:0; border:1px solid var(--line,#ddd); color:inherit; background:var(--surface,white); border-radius:9px; padding:10px; font:inherit }
+.lab input[type=checkbox] { width:20px; height:20px }
+.lab button:not(.primary) { border:1px solid var(--line,#ddd); padding:8px 12px; border-radius:9px; color:var(--accent,#604de5) }
+.lab h3 { margin-top:28px }
+.lab table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap; font-variant-numeric:tabular-nums }
+.lab td,.lab th { padding:10px 12px; border-bottom:1px solid var(--line,#ddd) }
+.lab th { color:var(--muted,#636880); font-size:12px }
+.lab .line label { flex-wrap:wrap; max-width:100% }
+
+.candles{min-width:0;font-variant-numeric:tabular-nums}
+.candles.expanded{position:fixed;inset:0;overflow:auto;z-index:100;background:var(--surface);padding:clamp(12px,2vw,28px)}
+body:has(.candles.expanded){overflow:hidden}
+.priceTools,.priceActions,.readout{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.priceTools strong{margin-right:auto;font-size:17px}
+.priceTools button{padding:7px 10px;border-radius:8px;color:var(--muted);background:transparent}
+.priceTools button:hover,.priceTools button[aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.priceTools.switches{margin:12px 0;border-block:1px solid var(--line);padding:9px 0}
+.priceTools.switches button{font-size:12px;font-weight:700}
+.priceTools i{height:8px;width:8px;border-radius:50%}
+.priceTools .assetMode{width:auto;gap:1px}
+.priceActions{gap:2px}
+.readout{gap:5px 15px;font-size:12px;color:var(--muted);margin-block:10px}
+.readout input[type=range]{flex:1;min-width:96px;height:22px;padding:0;accent-color:var(--accent);cursor:pointer}
+.priceCanvas svg{display:block;touch-action:pan-y;user-select:none;cursor:crosshair;overflow:visible}
+.priceCanvas svg:active{cursor:grabbing}
+.priceCanvas .gridLine{fill:none;stroke:var(--line);stroke-width:1}
+.priceCanvas text{font:11px system-ui;fill:var(--muted)}
+.priceCanvas .badge{fill:white;font-weight:600}
+@media(max-width:600px){.priceTools strong{width:100%}.priceActions button{padding:8px}.priceTools.switches button{padding:7px 6px}.priceCanvas text{font-size:10px}}
+
+.dataBlock {border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0;min-width:0}
+.dataBlock summary,.chartSettings summary {color:var(--accent);font-weight:700;cursor:pointer}
+.dataBlock[open]>summary {margin-bottom:14px}
+.dataBlock .choices {max-height:340px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px}
+.dataBlock .choices label {display:flex;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.dataBlock .choices small {display:block}
+.dataBlock .choices label:has(:checked){background:var(--tint)}
+.dataBlock input[type=checkbox] {width:18px;height:18px;accent-color:var(--accent)}
+.dataBlock pre {white-space:pre-wrap}
+.lab .health>div {border:1px solid var(--line);border-radius:12px;padding:14px}
+.lab .health b {display:block;font-size:22px}
+.lab .plot {margin:12px 0;max-width:100%}
+.lab .plot td {white-space:normal;min-width:95px;max-width:320px;overflow-wrap:anywhere}
+.lab form.line {margin-block:14px}
+.lab .tools button[aria-pressed=true] {background:var(--tint);color:var(--accent)}
+.chartSettings,.frames {margin:8px 0 16px;font-size:12px}
+.chartSettings input {width:82px}
+.priceCanvas .osc {cursor:default;margin-bottom:8px}
+.priceCanvas .osc text {fill:var(--muted)}
+.priceTools.frames{gap:4px}

@@ -45,12 +45,31 @@ def experiments():
                 profit=round(sum(returns)*100, 2) if returns else None)
 
 
-def chart(symbol):
+def chart(symbol, interval="DAY"):
     provider = TInvestMarketDataAdapter()
     end = today()
-    bars = provider.history(symbol, end-timedelta(days=365), end)
-    return dict(name=provider.instrument(symbol).get("name", symbol),
-                bars=[dict(day=b.time.date(), open=b.open, high=b.high, low=b.low, close=b.close)
+    span={"1_MIN":4,"5_MIN":8,"15_MIN":15,"HOUR":45,"4_HOUR":90,"DAY":365,"WEEK":730}[interval]
+    bars=provider.history(symbol,end-timedelta(days=span),end,interval)
+    intraday=interval not in ("DAY","WEEK")
+    with feed.database() as db:
+        news=[dict(day=r["published"],title=r["title"]) for r in db.execute(
+            "SELECT published,title FROM articles WHERE symbol=? AND published>=? ORDER BY published DESC LIMIT 250",
+            (symbol,(end-timedelta(days=span)).isoformat()))]
+    trades=[]
+    if paper.PATH.exists():
+        with paper.database() as db:
+            sql="SELECT outcome FROM trials WHERE json_extract(candidate,'$.symbol')=? AND outcome IS NOT NULL"
+            rows=list(db.execute(sql,(symbol,)))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='manual_items'").fetchone():
+                rows.extend(db.execute("SELECT outcome FROM manual_items WHERE symbol=? AND outcome IS NOT NULL",(symbol,)))
+            for row in rows:
+                trade=json.loads(row[0])
+                for key,field,label in [("opened","entry","Вход"),("closed","exit","Выход")]:
+                    if trade.get(key) and trade.get(field):
+                        trades.append(dict(day=trade[key],title=label+" · "+str(round(trade[field],5))))
+    return dict(name=provider.instrument(symbol).get("name", symbol),news=news,trades=trades,interval=interval,
+                bars=[dict(day=b.time.astimezone(feed.MSK).isoformat()[:16] if intraday else b.time.date(),
+                           open=b.open, high=b.high, low=b.low, close=b.close, volume=b.volume)
                       for b in bars if b.open and b.high and b.low])
 
 

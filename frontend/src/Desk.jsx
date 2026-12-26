@@ -1,3 +1,4 @@
+import { Instruments, Stories, Flow } from "./DataDesk";
 import React, { useEffect, useState } from "react";
 const date = (x) => x?.slice(0, 16).replace("T", " ");
 const money = (x) =>
@@ -53,7 +54,7 @@ export default function Desk({ api, tab }) {
   const articles = (macro ? data?.macro : data?.articles) || [];
   const invalid =
     !symbols.length ||
-    symbols.length > 8 ||
+    symbols.length > 32 ||
     symbols.some((s) => !/^[-A-Z0-9_]{1,20}$/.test(s));
   return (
     <section className="panel desk">
@@ -61,9 +62,18 @@ export default function Desk({ api, tab }) {
       {cfg && (
         <fieldset disabled={busy}>
           {tab !== 2 && (
+            <Instruments
+              {...{ api, run, symbols }}
+              change={(list) => {
+                I(list.join(", "));
+                R(null);
+              }}
+            />
+          )}
+          {tab !== 2 && (
             <div className="line">
               <label>
-                До 8 тикеров{" "}
+                До 32 тикеров{" "}
                 <input
                   value={input}
                   onChange={(e) => {
@@ -105,6 +115,15 @@ export default function Desk({ api, tab }) {
           )}
           {tab === 0 && data && (
             <>
+              {symbol && (
+                <>
+                  <Stories
+                    key={symbol + data.articles?.[0]?.id}
+                    {...{ api, run, symbol }}
+                  />
+                  <Flow key={symbol} {...{ api, symbol }} />
+                </>
+              )}
               <details>
                 <summary>
                   Мониторинг · {data.settings.enabled ? "включён" : "выключен"}{" "}

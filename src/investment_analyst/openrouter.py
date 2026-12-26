@@ -97,6 +97,7 @@ class OpenRouterClient:
             },
             method="POST",
         )
+        ok=False
         try:
             if self.proxy is not None:
                 payload = self._via_proxy(request)
@@ -107,6 +108,7 @@ class OpenRouterClient:
             choice = payload["choices"][0]
             if choice.get("finish_reason") != "stop" or not isinstance(choice["message"]["content"], str):
                 raise RuntimeError("OpenRouter не завершил ответ")
+            ok=True
             return choice["message"]["content"]
         except HTTPError as exc:
             raise RuntimeError(f"OpenRouter HTTP {exc.code}") from None
@@ -115,6 +117,15 @@ class OpenRouterClient:
             raise RuntimeError("Ошибка соединения с OpenRouter" + route) from None
         except (KeyError, IndexError, TypeError, ValueError):
             raise RuntimeError("Некорректный ответ OpenRouter") from None
+
+        finally:
+            # The standalone CLI also works without the web dependencies.
+            try:
+                from . import feed
+            except ImportError:
+                pass
+            else:
+                feed.log("model",self.resolved_model if ok else model,ok)
 
     def complete_json(self, model: str, messages: list[dict[str, str]], *, schema=None) -> dict:
         content = self.complete(model, messages, schema=schema)

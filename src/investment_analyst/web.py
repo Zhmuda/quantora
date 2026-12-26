@@ -1,5 +1,8 @@
 """Single-user local UI. Run with one Uvicorn worker."""
 import json
+import secrets
+import time
+from urllib.parse import unquote
 import os
 import sys
 import asyncio
@@ -19,9 +22,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import neo
+from . import neo, anomalies, laboratory, sources
+from . import diagnostics, intelligence, discovery, tape
 from .tinvest import neo as is_neo
-from .env import load_openrouter_env, load_sandbox_env, load_news_env
+from .env import load_openrouter_env, load_sandbox_env, load_news_env, _load
 from .llm import LLMCoordinator
 from .memory import ForecastMemory, today
 from .models import MarketSnapshot
@@ -35,6 +39,7 @@ from .tinvest import TInvestMarketDataAdapter, UnknownTicker
 load_openrouter_env()
 load_sandbox_env()
 load_news_env()
+_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD"})
 
 
 @asynccontextmanager
@@ -76,6 +81,7 @@ async def local_only(request: Request, call_next):
 
 
 @app.get("/")
+@app.get("/admin")
 def index():
     return FileResponse(Path("frontend/dist/index.html"))
 
@@ -119,6 +125,7 @@ class Candidate(Fields):
 
 
 class Run(Fields):
+    compare_scan: int | None = Field(default=None,gt=0)
     news_ids: list[int] | None = Field(default=None, max_length=12)
     contract: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,20}$")
     horizon: Horizon = 30
@@ -242,7 +249,20 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                     job["events"][-1].update(state="error", message=result.thesis)
                 job.update(state="error", message=result.thesis)
             return
-        execution = dict(scenario=scenario, history=history, weights=team.weights,
+        comparisons = {}
+        if run.compare_scan:
+            payload = laboratory.candidate(run.compare_scan, snapshot.symbol)
+            with ForecastMemory() as memory:
+                stats = memory.track_record(snapshot.symbol,run.horizon)
+            def observe(role,model,attempt,state,message):
+                progress(role,model,attempt,state,message)
+                if state=="running":
+                    with lock:
+                        job["total"]=max(job["total"],len(job["events"])+1)
+            comparisons = laboratory.controls(client,snapshot,run,result,payload,stats,observe)
+            with lock:
+                job["total"]=len(job["events"])
+        execution = dict(comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
                          market_context=snapshot.market_context, models=asdict(client.models), events=job["events"],
                          financial_context=snapshot.financial_context, news=snapshot.news_items)
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
@@ -361,6 +381,8 @@ def start(run: Run):
     if run.snapshot and (run.snapshot.symbol == "DEMO" or is_neo(run.snapshot.symbol)):
         raise HTTPException(400,"Для неоактива выберите режим фьючерса")
     snapshot = checked_snapshot(run.snapshot) if run.snapshot else None
+    if run.compare_scan and (not snapshot or not run.rounds or not laboratory.candidate(run.compare_scan,snapshot.symbol)):
+        raise HTTPException(400,"Для сравнения нужен снимок с ценой и Z по этой акции и хотя бы один раунд")
     try:
         client = OpenRouterClient(models=OpenRouterModels(**run.models))
     except ValueError as exc:
@@ -521,7 +543,7 @@ def experiment_symbols():
 
 
 class Watch(Fields):
-    symbols: list[str] = Field(min_length=1,max_length=8)
+    symbols: list[str] = Field(min_length=1,max_length=32)
     enabled: bool = False
     debates: bool = False
     notify: bool = False
@@ -614,10 +636,10 @@ def dashboard():
 
 
 @app.get("/api/chart/{symbol}")
-def chart(symbol: str):
+def chart(symbol: str, interval: Literal["1_MIN","5_MIN","15_MIN","HOUR","4_HOUR","DAY","WEEK"]="DAY"):
     valid_symbols([symbol])
     try:
-        return overview.chart(symbol)
+        return overview.chart(symbol,interval)
     except Exception:
         raise HTTPException(503, "Свечи T-Invest недоступны. Проверьте тикер и подключение.")
 
@@ -625,3 +647,392 @@ def chart(symbol: str):
 @app.post("/api/connections")
 def connections():
     return overview.connections()
+
+
+admin_lock = Lock()
+failures = []
+
+
+def authorize(request):
+    password = os.getenv("QUANTORA_ADMIN_PASSWORD") or "1234"
+    with admin_lock:
+        now = time.monotonic()
+        failures[:] = [t for t in failures if now - t < 60]
+        if len(failures) >= 5:
+            raise HTTPException(429, "Повторите вход через минуту")
+        if not secrets.compare_digest(
+            unquote(request.headers.get("x-admin-password", "")).encode(), password.encode()
+        ):
+            failures.append(now)
+            raise HTTPException(401, "Неверный пароль")
+        failures.clear()
+
+
+class Sources(Fields):
+    channels: list[str] = Field(max_length=20)
+    rss: list[str] = Field(max_length=10)
+    crypto: list[str] = Field(default_factory=list, max_length=32)
+
+
+@app.post("/api/admin/sources")
+def manage_sources(request: Request, body: Sources | None = None):
+    authorize(request)
+    if body is None:
+        return feed.sources()
+    channels = list(
+        dict.fromkeys(
+            s.strip().removeprefix("https://t.me/").removeprefix("@").lower() for s in body.channels
+        )
+    )
+    if any(not re.fullmatch("[a-z0-9_]{5,32}", s) for s in channels):
+        raise HTTPException(400, "Введите @канал или https://t.me/канал")
+    if not all(is_neo(s) for s in body.crypto):
+        raise HTTPException(400, "Укажите полные тикеры с окончанием PERPA")
+    rss = list(dict.fromkeys(s.strip() for s in body.rss))
+    for url in rss:
+        try:
+            if len(url) > 500:
+                raise ValueError()
+            sources.endpoint(url)
+        except (ValueError, OSError):
+            raise HTTPException(400, "Проверьте публичный адрес RSS: HTTPS, без параметров и порта")
+    cfg = dict(channels=channels, rss=rss, crypto=valid_symbols(body.crypto))
+    feed.put("sources", cfg)
+    return cfg
+
+
+@app.post("/api/anomalies/score")
+def score_news(request: Request):
+    authorize(request)
+    try:
+        return dict(added=anomalies.score(events.settings()["symbols"]))
+    except Exception:
+        raise HTTPException(503, "Оценка не выполнена. Проверьте Gemini, прокси и формат ответа.")
+
+
+@app.get("/api/anomalies")
+def snapshots(key: int | None = None):
+    with feed.database() as db:
+        scans = [dict(r) for r in db.execute("SELECT id,created FROM scans ORDER BY id DESC LIMIT 100")]
+        row = db.execute(
+            "SELECT payload FROM scans WHERE id=?", (key or (scans[0]["id"] if scans else 0),)
+        ).fetchone()
+        stamp = feed.now().isoformat()
+        coverage = [anomalies.daily(db, s, stamp) for s in events.settings()["symbols"]]
+    snapshot = json.loads(row[0]) if row else None
+    return dict(
+        scans=scans,
+        snapshot=snapshot,
+        coverage=coverage,
+        hypotheses=laboratory.hypotheses(snapshot["rows"]) if snapshot else [],
+    )
+
+
+@app.post("/api/anomalies/scan")
+def make_scan():
+    try:
+        provider = TInvestMarketDataAdapter()
+    except ValueError:
+        raise HTTPException(400, "Нужен токен T-Invest")
+    return anomalies.scan(provider, events.settings()["symbols"], feed.sources().get("crypto", []))
+
+
+class Rule(Fields):
+    start: date
+    side: Literal["LONG", "SHORT"]
+    horizon: Horizon
+    news: bool
+    z: float = Field(ge=0, le=100)
+    volume: float = Field(ge=0, le=100)
+    move: float = Field(ge=0, le=100)
+    low: float = Field(ge=0, le=100)
+    high: float = Field(ge=0, le=100)
+    stop: float = Field(gt=0, lt=100)
+    target: float = Field(gt=0, lt=100)
+    fee: float = Field(ge=0, le=5)
+    slippage: float = Field(ge=0, le=5)
+    borrow: float = Field(ge=0, le=200)
+
+
+@app.post("/api/lab")
+def lab(body: Rule):
+    if body.low > body.high or body.start > feed.now().date():
+        raise HTTPException(400, "Проверьте дату и диапазон RSI")
+    try:
+        return laboratory.compare(TInvestMarketDataAdapter(), body)
+    except ValueError:
+        raise HTTPException(400, "Проверьте токен и данные T-Invest")
+
+
+@app.get("/api/lab/audit")
+def audit():
+    with ForecastMemory() as memory:
+        return laboratory.audit(memory)
+
+
+class Collector(Fields):
+    enabled: bool = False
+    interval: Literal[60, 120, 360, 720, 1440] = 360
+    limit: int = Field(default=0, ge=0, le=24, strict=True)
+
+
+@app.post("/api/admin/collector")
+def collector(request: Request, body: Collector | None = None):
+    authorize(request)
+    if body is not None:
+        feed.put("collector", body.model_dump())
+    return dict(
+        config=feed.get("collector", Collector().model_dump()),
+        last=feed.get("research_last"),
+        used=feed.get("research_calls_" + feed.now().date().isoformat(), 0),
+    )
+
+
+@app.post("/api/lab/audit/paths")
+def price_paths():
+    try:
+        provider = TInvestMarketDataAdapter()
+    except ValueError:
+        raise HTTPException(400, "Нужен токен T-Invest")
+    with ForecastMemory() as memory:
+        return laboratory.audit(memory, provider)
+
+
+@app.post("/api/lab/research/{key}")
+def suggest_rule(key: int):
+    with feed.database() as db:
+        row = db.execute("SELECT payload FROM scans WHERE id=?", (key,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Нет снимка")
+    try:
+        return laboratory.suggest(OpenRouterClient(), json.loads(row[0])["rows"])
+    except (ValueError, RuntimeError):
+        raise HTTPException(503, "Проверьте данные акций и подключение OpenRouter")
+
+
+@app.post("/api/lab/review")
+def review_errors():
+    errors = audit()["errors"]
+    if not errors:
+        raise HTTPException(400, "Нет ошибок для разбора")
+    try:
+        return laboratory.review_errors(OpenRouterClient(), errors)
+    except (ValueError, RuntimeError):
+        raise HTTPException(503, "Проверьте подключение OpenRouter")
+
+
+@app.post("/api/admin/health")
+def health(request: Request):
+    authorize(request)
+    return dict(diagnostics.summary(), watch=events.settings(), autolab=feed.get("autolab", {}))
+
+
+class Probe(Fields):
+    name: str = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/admin/probe")
+def probe(request: Request, body: Probe):
+    authorize(request)
+    if body.name not in diagnostics.providers():
+        raise HTTPException(400, "Выберите сохранённый источник")
+    try:
+        return dict(count=diagnostics.probe(body.name))
+    except Exception:
+        raise HTTPException(503, "Источник недоступен. Подробности в журнале.")
+
+
+@app.post("/api/admin/quota")
+def quota(request: Request):
+    authorize(request)
+    try:
+        return diagnostics.quota()
+    except Exception:
+        raise HTTPException(503, "OpenRouter не вернул данные по ключу")
+
+
+@app.get("/api/universe")
+def universe():
+    try:
+        provider = TInvestMarketDataAdapter()
+        rows = [
+            dict(symbol=r["ticker"], name=r.get("name"), sector=r.get("sector") or "Другое", group="Акции")
+            for r in provider.shares()
+            if r.get("classCode") == "TQBR"
+        ]
+    except Exception:
+        raise HTTPException(503, "Справочник акций недоступен")
+    warning = ""
+    try:
+        from .tinvest import quotation
+
+        rows.extend(
+            dict(
+                symbol=r["ticker"].upper(),
+                name=r["name"],
+                sector=r.get("sector") or "Другое",
+                group="Неоакции",
+                step=quotation(r.get("minPriceIncrement") or {}),
+                cost=quotation(r.get("minPriceIncrementAmount") or {}),
+                currency=r.get("currency", ""),
+            )
+            for r in provider.neo_contracts()
+            if r.get("assetType") == "TYPE_SECURITY"
+        )
+    except Exception:
+        warning = "Справочник неоакций недоступен"
+    return dict(rows=sorted(rows, key=lambda r: r["symbol"]), warning=warning)
+
+
+@app.get("/api/stories/{symbol}")
+def stories(symbol: str):
+    valid_symbols([symbol])
+    with feed.database() as db:
+        stamp=feed.now()
+        start=(stamp-timedelta(days=30)).isoformat()
+        intelligence.index_missing(db,symbol,start,stamp.isoformat())
+        groups=intelligence.groups(db,symbol,start)
+        estimates = [
+            dict(r)
+            for r in db.execute("SELECT * FROM expectations WHERE symbol=? ORDER BY id DESC", (symbol,))
+        ]
+    return dict(groups=groups, estimates=estimates, ranking=intelligence.ranking(groups, []))
+
+
+@app.post("/api/reaction/{symbol}")
+def reaction(symbol: str):
+    valid_symbols([symbol])
+    if is_neo(symbol):
+        raise HTTPException(400, "Для расчёта выберите акцию")
+    end = today()
+    try:
+        bars = TInvestMarketDataAdapter().history(symbol, end - timedelta(days=31), end, "HOUR")
+        if not bars:
+            raise ValueError()
+    except Exception:
+        raise HTTPException(503, "Часовые свечи недоступны")
+    return intelligence.ranking(stories(symbol)["groups"], bars)
+
+
+class Estimate(Fields):
+    symbol: str
+    metric: Literal["Прибыль", "Выручка", "Дивиденды", "EPS"]
+    period: str = Field(min_length=1, max_length=50)
+    unit: str = Field(min_length=1, max_length=30)
+    source: str = Field(min_length=1, max_length=200)
+    estimated: float = Field(ge=-1e15, le=1e15)
+
+
+@app.post("/api/admin/estimate")
+def estimate(request: Request, body: Estimate):
+    authorize(request)
+    valid_symbols([body.symbol])
+    with feed.database() as db:
+        db.execute(
+            """INSERT INTO expectations(symbol,metric,period,unit,source,estimated,created)
+                    VALUES(:symbol,:metric,:period,:unit,:source,:estimated,:stamp)""",
+            dict(body.model_dump(), stamp=feed.now().isoformat()),
+        )
+    return stories(body.symbol)["estimates"]
+
+
+class Fact(Fields):
+    actual: float = Field(ge=-1e15, le=1e15)
+
+
+@app.post("/api/admin/fact/{key}")
+def fact(request: Request, key: int, body: Fact):
+    authorize(request)
+    with feed.database() as db:
+        row = db.execute(
+            "UPDATE expectations SET actual=?,reported=? WHERE id=? AND actual IS NULL RETURNING symbol",
+            (body.actual, feed.now().isoformat(), key),
+        ).fetchone()
+        if not row:
+            raise HTTPException(409, "Запись отсутствует или факт уже сохранён")
+    return stories(row["symbol"])["estimates"]
+
+
+@app.post("/api/tape/{symbol}")
+def flow(symbol: str):
+    valid_symbols([symbol])
+    try:
+        return tape.snapshot(TInvestMarketDataAdapter(), symbol)
+    except Exception:
+        raise HTTPException(503, "Проверьте доступ к данным акции или неоакции")
+
+
+@app.get("/api/studies")
+def studies():
+    return discovery.archive()
+
+
+@app.post("/api/studies")
+def study(body: Rule):
+    if body.start > today() or body.low > body.high:
+        raise HTTPException(400, "Проверьте правило")
+    try:
+        provider = TInvestMarketDataAdapter()
+        discovery.forward(provider, Rule)
+        discovery.run(provider, body)
+        return studies()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+class Schedule(Fields):
+    enabled: bool
+    rule: Rule
+
+
+@app.post("/api/admin/autolab")
+def autolab(request: Request, body: Schedule):
+    authorize(request)
+    if body.enabled and (body.rule.start > today() or body.rule.low > body.rule.high):
+        raise HTTPException(400, "Проверьте параметры")
+    cfg = body.model_dump(mode="json")
+    feed.put("autolab", cfg)
+    return cfg
+
+@app.post("/api/tape/{symbol}/analyst")
+def smart_analyst(symbol:str):
+    from .llm import TEXT,record
+    valid_symbols([symbol])
+    try:
+        provider=TInvestMarketDataAdapter()
+        result=tape.snapshot(provider,symbol)
+        frames={}
+        for interval,days in (("HOUR",7),("DAY",60)):
+            bars=provider.history(symbol,today()-timedelta(days=days),today(),interval)
+            if len(bars)>=20:
+                frames[interval]=dict(last=bars[-1].time.isoformat(),change20=100*(bars[-1].close/bars[-20].close-1))
+        if not result["depth"] and not result["trades"] and not result["signals"]:
+            raise ValueError()
+        data=dict(symbol=symbol,frames=frames,flow=json.loads(json.dumps(result,default=str)))
+        result["analysis"]=LLMCoordinator(OpenRouterClient(),horizon=3)._ask("technical",
+            "Ты аналитик Smart Money. Сопоставь 15-минутные сигналы, часовые и дневные изменения, "
+            "стакан и обезличенные сделки. Отдели наблюдения от гипотез. Не приписывай сделки конкретным "
+            "участникам. Укажи ограничения и условия опровержения. Не предлагай сделки.",
+            data,record(facts=TEXT,hypothesis=TEXT,limits=TEXT))
+        return result
+    except Exception:
+        raise HTTPException(503,"Проверьте доступ к T-Invest, данные и OpenRouter")
+
+
+@app.post("/api/stories/{symbol}/review")
+def story_review(symbol:str):
+    from .llm import TEXT,record
+    data=stories(symbol)
+    rows=[dict(id=r["id"],title=r["title"],time=r["release"],source=r["first"]) for r in data["groups"][:25]]
+    if not rows:
+        raise HTTPException(400,"Нет публикаций для анализа")
+    try:
+        return LLMCoordinator(OpenRouterClient(),horizon=7)._ask("news",
+            "Сопоставь заголовки по смыслу. Если несколько заголовков описывают одно событие, "
+            "сгруппируй номера и укажи самое раннее сообщение среди известных. Для новых событий дай "
+            "значимость и горизонт. Отдельно перечисли возможные противоречия. "
+            "Не додумывай факты и консенсусы, учитывай даты.",
+            dict(symbol=symbol,headlines=rows,expectations=data["estimates"][:10]),
+            record(groups=TEXT,novelty=TEXT,conflicts=TEXT))
+    except (ValueError,RuntimeError):
+        raise HTTPException(503,"Не удалось получить разбор от OpenRouter")

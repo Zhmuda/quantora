@@ -1,3 +1,4 @@
+import Lab from "./Lab";
 import Desk from "./Desk";
 import Assets from "./Assets";
 import { Newspaper } from "lucide-react";
@@ -52,13 +53,13 @@ const states = {
   done: "Готово",
   error: "Ошибка",
 };
-async function api(path, body) {
+async function api(path, body, password) {
   const r = await fetch(
     "/api/" + path,
-    body
+    body || password !== undefined
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Trade-UI": "1" },
+          headers: { "Content-Type": "application/json", "X-Trade-UI": "1", ...(password !== undefined ? {"X-Admin-Password":encodeURIComponent(password)} : {}) },
           body: JSON.stringify(body),
         }
       : {},
@@ -236,7 +237,9 @@ function Setup({
   remember,
 }) {
   const [pending, setPending] = useState(false);
+  const [compare,setCompare]=useState(false);
   useEffect(() => {
+    setCompare(false);
     if (candidate) {
       production(false);
       display(null);
@@ -258,6 +261,7 @@ function Setup({
     [loading, wait] = useState(false);
   const [research, display] = useState(null);
   const contract = /PERPA$/i.test(values.symbol || "");
+  const scan = candidate?.symbol === values.symbol && rounds ? candidate?.scan : null;
   const [quoteError, setQuoteError] = useState(false);
   const quoteMessage = source && (
     <p
@@ -408,7 +412,7 @@ function Setup({
         ]),
       ),
     };
-    launch({ horizon, rounds, models, snapshot, use_history: useHistory });
+    launch({ horizon, rounds, models, snapshot, use_history: useHistory, compare_scan:compare&&scan?scan:null });
   }
   return (
     <form onSubmit={submit}>
@@ -597,6 +601,10 @@ function Setup({
           Горизонт в календарных днях — {horizon}. Сравниваем цену в момент
           анализа с закрытием на целевую дату или следующей доступной сессии.
         </p>
+        {scan && <label className="history-choice">
+          <input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/>
+          Сравнить варианты на одном прогнозе со снимком №{scan}. Ещё три запуска команды OpenRouter, включая аналитика аномалий. Результаты в лаборатории.
+        </label>}
         <label className="history-choice">
           <input
             type="checkbox"
@@ -617,6 +625,15 @@ function Setup({
     </form>
   );
 }
+export function AdminPage() {
+  return (
+    <main className="workspace">
+      <div className="tools"><a href="/">← К Quantora</a></div>
+      <Lab page="admin" api={api} />
+    </main>
+  );
+}
+
 export default function Workspace({ show, page, go }) {
   const [horizon, changeHorizon] = useState(30),
     [rounds, choose] = useState(2),
@@ -687,14 +704,16 @@ export default function Workspace({ show, page, go }) {
   const done = job?.events.filter((e) => e.state === "done").length || 0;
   return (
     <div className="workspace">
-      {(["desk", "strategies"].includes(page) ||
+      {(["desk", "strategies", "anomalies", "lab"].includes(page) ||
         ["paper", "books", "backtest"].includes(page) ||
         ["setup", "history"].includes(page)) && (
         <div className="tools">
-          {(["desk", "strategies"].includes(page)
+          {(["desk", "strategies", "anomalies", "lab"].includes(page)
             ? [
                 ["desk", "Новости", Newspaper],
                 ["strategies", "Сигналы стратегий", ChartNoAxesCombined],
+                ["anomalies", "Новостные аномалии", Newspaper],
+                ["lab", "Лаборатория", Layers],
               ]
             : ["setup", "history"].includes(page)
               ? [
@@ -785,6 +804,9 @@ export default function Workspace({ show, page, go }) {
       )}
       {["desk", "strategies", "books"].includes(page) && (
         <Desk api={api} tab={{ desk: 0, strategies: 1, books: 2 }[page]} />
+      )}
+      {["anomalies", "lab"].includes(page) && (
+        <Lab key={page} api={api} page={page} pick={item => {pick(item);go("setup");}} />
       )}
       {page === "paper" && <Paper config={config} api={api} show={show} />}
       {page === "history" && (

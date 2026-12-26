@@ -1,0 +1,6 @@
+**
+!pyproject.toml
+!src/investment_analyst/*.py
+!src/investment_analyst/tinvest-root.pem
+!frontend/package.json
+!frontend/package-lock.json

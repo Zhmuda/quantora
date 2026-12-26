@@ -77,6 +77,16 @@ class Integration(unittest.TestCase):
         self.assertAlmostEqual(team.weights["news"],.6)
 
 class DashboardTests(unittest.TestCase):
+    def test_chart_includes_session_volume(self):
+        from datetime import datetime
+        from investment_analyst import overview
+        from investment_analyst.market import Candle
+        bar = Candle(datetime(2026, 1, 12), 101, 12345, 105, 99, 100)
+        with patch.object(overview, "TInvestMarketDataAdapter") as adapter:
+            adapter.return_value.history.return_value = [bar]
+            self.assertEqual(overview.chart("SBER")["bars"][0]["volume"], 12345)
+
+
     def test_real_model_and_direction_only(self):
         import json
         from investment_analyst import overview

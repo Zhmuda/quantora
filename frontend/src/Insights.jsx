@@ -1,3 +1,4 @@
+import PriceChart from "./PriceChart";
 import React, { useState, useEffect } from "react";
 import { ChevronDown, Activity } from "lucide-react";
 const names = {
@@ -203,183 +204,6 @@ export function Dashboard({ api, rows, reload }) {
     </div>
   );
 }
-function Candles({ bars, items, focus, select }) {
-  const [period, P] = useState(90),
-    [hover, H] = useState(null);
-  const latest = bars.at(-1);
-  if (!latest) return <p>Нет завершённых свечей.</p>;
-  const end = Math.max(Date.parse(latest.day), Date.parse(items[0].created));
-  const data = bars.filter((b) => Date.parse(b.day) >= end - period * 86400000);
-  if (!data.length) return <button onClick={() => P(365)}>Показать год</button>;
-  const markers = items.filter(
-    (f) => f.created >= data[0].day && Date.parse(f.created) <= end,
-  );
-  const levels = markers.includes(focus) ? focus.levels : {};
-  const extra = [levels?.target, levels?.stop].filter(Number.isFinite);
-  const top = Math.max(...data.map((c) => c.high), ...extra),
-    bottom = Math.min(...data.map((c) => c.low), ...extra);
-  const y = (p) => 35 + (210 * (top - p)) / (top - bottom || 1);
-  const gap = 812 / (data.length + 1),
-    x = (i) => 14 + gap * (i + 0.5);
-  const bar = data[hover] || data.at(-1);
-  const colors = { BUY: "#149b78", SELL: "#ed5669", HOLD: "#8573ed" };
-  function point(e) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    H(
-      Math.max(
-        0,
-        Math.min(
-          data.length - 1,
-          Math.floor((((e.clientX - rect.left) * 930) / rect.width - 14) / gap),
-        ),
-      ),
-    );
-  }
-  return (
-    <div className="candles">
-      <div className="assetFoot">
-        <h3>Дневные свечи · {/PERPA$/i.test(focus.symbol) ? "пункты" : "₽"}</h3>
-        <div className="assetMode">
-          {[30, 90, 180, 365].map((d) => (
-            <button
-              key={d}
-              aria-pressed={period === d}
-              onClick={() => {
-                P(d);
-                H(null);
-              }}
-            >
-              {d === 365 ? "Год" : d + " дн."}
-            </button>
-          ))}
-        </div>
-      </div>
-      <p>
-        {bar.day} · Откр. {fmt(bar.open)} · Макс. {fmt(bar.high)} · Мин.{" "}
-        {fmt(bar.low)} · Закр. {fmt(bar.close)}
-      </p>
-      <div className="plot">
-        <svg
-          viewBox="0 0 930 285"
-          aria-label="График дневных цен"
-          onPointerMove={point}
-          onPointerDown={point}
-          onPointerLeave={() => H(null)}
-        >
-          {[0, 1, 2, 3, 4].map((i) => (
-            <g key={i}>
-              <path
-                d={"M14 " + (35 + i * 52.5) + "h814"}
-                stroke="currentColor"
-                opacity=".15"
-              />
-              <text x="837" y={40 + i * 52.5}>
-                {fmt(top - ((top - bottom) * i) / 4)}
-              </text>
-            </g>
-          ))}
-          {data.map((c, i) => (
-            <g
-              key={c.day}
-              stroke={c.close >= c.open ? colors.BUY : colors.SELL}
-            >
-              <path d={"M" + x(i) + " " + y(c.high) + "V" + y(c.low)} />
-              <path
-                d={
-                  "M" +
-                  x(i) +
-                  " " +
-                  y(c.open) +
-                  "V" +
-                  (y(c.close) + (c.close === c.open ? 1 : 0))
-                }
-                strokeWidth={Math.min(18, gap * 0.67)}
-              />
-            </g>
-          ))}
-          {data[hover] && (
-            <path
-              d={"M" + x(hover) + " 25V255"}
-              stroke="currentColor"
-              strokeDasharray="3 3"
-            />
-          )}
-          {["target", "stop"].map(
-            (k, i) =>
-              Number.isFinite(levels?.[k]) && (
-                <path
-                  key={k}
-                  stroke={i ? colors.SELL : colors.BUY}
-                  strokeWidth="2"
-                  strokeDasharray="8 4"
-                  d={"M14 " + y(levels[k]) + "h814"}
-                />
-              ),
-          )}
-          {Array.from(new Set(markers.map((f) => f.created))).map((day) => {
-            const group = markers.filter((f) => f.created === day);
-            const f = group.includes(focus) ? focus : group[0];
-            const i = data.findIndex((b) => b.day >= day);
-            const left = x(i < 0 ? data.length : i);
-            return (
-              <g
-                key={day}
-                onClick={() => select(f)}
-                style={{ cursor: "pointer" }}
-              >
-                <title>
-                  {day} ·{" "}
-                  {group
-                    .map((v) => v.signal + " " + v.horizon + " дн.")
-                    .join(", ")}
-                </title>
-                <path
-                  d={"M" + left + " 22V249"}
-                  stroke={colors[f.signal]}
-                  strokeDasharray="4 4"
-                />
-                <circle cx={left} cy={13} r="11" fill={colors[f.signal]} />
-                <text
-                  x={left}
-                  y={18}
-                  textAnchor="middle"
-                  style={{ fill: "white" }}
-                >
-                  {group.length > 1 ? group.length : f.signal[0]}
-                </text>
-              </g>
-            );
-          })}
-          <text x="12" y="277">
-            {data[0].day}
-          </text>
-          <text x="828" y="277" textAnchor="end">
-            {latest.day}
-          </text>
-        </svg>
-      </div>
-      <small>
-        B · BUY　H · HOLD　S · SELL　Число на метке — несколько решений за день.
-        Вне сессии метка относится к следующей свече.
-      </small>
-      <p>
-        Выбрано {focus.created} · {focus.signal} · {focus.horizon} дн.{" "}
-        {extra.length ? (
-          <>
-            {" "}
-            · Сценарий {levels.side} ·{" "}
-            <b className="target">Цель {fmt(levels.target)}</b> ·{" "}
-            <b className="stop">Стоп {fmt(levels.stop)}</b>
-          </>
-        ) : markers.includes(focus) ? (
-          "· Уровни не заданы"
-        ) : (
-          "· Вне периода графика"
-        )}
-      </p>
-    </div>
-  );
-}
 export function Company({ api, rows, id, close, open }) {
   const [selected, select] = useState(id),
     [chart, set] = useState(),
@@ -387,17 +211,26 @@ export function Company({ api, rows, id, close, open }) {
     [error, E] = useState("");
   const focus =
     rows.find((r) => r.id === selected) || rows.find((r) => r.id === id);
+  const [interval, frame] = useState("DAY");
   const symbol = focus.symbol,
     items = rows.filter((r) => r.symbol === symbol);
   useEffect(() => {
     let valid = true;
-    api("chart/" + symbol)
+    set(null);
+    E("");
+    api("chart/" + symbol + "?interval=" + interval)
       .then((v) => {
         if (valid) set(v);
       })
       .catch((e) => {
         if (valid) E(e.message);
       });
+    return () => {
+      valid = false;
+    };
+  }, [symbol, interval]);
+  useEffect(() => {
+    let valid = true;
     api("research/" + symbol)
       .then((v) => {
         if (valid) I(v);
@@ -425,8 +258,31 @@ export function Company({ api, rows, id, close, open }) {
         </button>
       </div>
       <section className="panel">
+        <div className="priceTools frames" aria-label="Интервал свечей">
+          {Object.entries({
+            "1_MIN": "1 мин",
+            "5_MIN": "5 мин",
+            "15_MIN": "15 мин",
+            HOUR: "1 ч",
+            "4_HOUR": "4 ч",
+            DAY: "1Д",
+            WEEK: "1Н",
+          }).map(([k, title]) => (
+            <button
+              key={k}
+              aria-pressed={interval === k}
+              onClick={() => frame(k)}
+            >
+              {title}
+            </button>
+          ))}
+        </div>
         {chart ? (
-          <Candles
+          <PriceChart
+            key={symbol + interval}
+            interval={interval}
+            news={chart.news}
+            trades={chart.trades}
             bars={chart.bars}
             items={items}
             focus={focus}
