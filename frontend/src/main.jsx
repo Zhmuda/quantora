@@ -360,6 +360,7 @@ function App() {
   if (!local && !config) return <main className="workspace">{failure || "Загрузка…"}</main>;
   const guest = config?.user.plan === "guest";
   function show(d) {
+    if (guest) api("config").then(configure).catch(() => {});
     back(["paper", "history", "company"].includes(page) ? page : "assets");
     go("report");
     set(d);

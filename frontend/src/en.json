@@ -875,5 +875,14 @@
   "Войти как администратор на 30 минут": "Enter administrator mode for 30 minutes",
   "Вход в аккаунт": "Sign in",
   "Доступ администратора": "Administrator access",
-  "Установите новый QUANTORA_ADMIN_PASSWORD": "Set a new QUANTORA_ADMIN_PASSWORD"
+  "Установите новый QUANTORA_ADMIN_PASSWORD": "Set a new QUANTORA_ADMIN_PASSWORD",
+  "Один гостевой анализ каждые 14 дней": "One guest analysis every 14 days",
+  "Следующий анализ доступен с": "Next analysis available on",
+  "30 дней · 2 раунда · средний риск. В журнал не сохраняется.": "30 days · 2 rounds · balanced risk. Not saved in history.",
+  "Лимит действует для браузера и IP-адреса.": "Limit applies to your browser and IP address.",
+  "Попробовать бесплатно": "Try for free",
+  "Гостевой анализ уже использован": "Guest analysis already used",
+  "Нет данных по тикеру. Попробуйте другой.": "No data for this ticker. Try another.",
+  "Включите cookie и обновите страницу": "Enable cookies and refresh the page",
+  "Разбирайте акции вместе с командой ИИ. Войдите, чтобы сохранять прогнозы.": "Explore stocks with a team of AI analysts. Sign in to save your forecasts."
 }

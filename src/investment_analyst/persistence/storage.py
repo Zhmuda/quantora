@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, login TEXT NOT NULL REFERENCES accounts(login), expires BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+CREATE TABLE IF NOT EXISTS guest_trials (
+    fingerprint TEXT PRIMARY KEY, expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS guest_expiry ON guest_trials(expires);
 """
 
 POSTGRES = os.getenv("QUANTORA_POSTGRES") == "1"

@@ -14,6 +14,75 @@ export function Language() {
   </label>;
 }
 
+function Trial({ user, api, show }) {
+  const [id, track] = useState(user.trial_id);
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  const [progress, update] = useState("");
+  const [until, limit] = useState(user.trial_until);
+  const used = until * 1000 > Date.now();
+
+  React.useEffect(() => {
+    if (!id || used) return;
+    let cancelled = false, timer;
+    async function poll() {
+      try {
+        const job = await api("jobs/" + id);
+        if (cancelled) return;
+        if (job.state === "running") {
+          update(job.events.filter(e => e.state === "done").length + " / " + job.total);
+          timer = setTimeout(poll, 1500);
+        } else if (job.state === "done") {
+          show(job.report);
+        } else {
+          track(null);
+          warn(job.message);
+        }
+      } catch (e) {
+        if (!cancelled) {
+          track(null);
+          warn(e.message);
+        }
+      }
+    }
+    poll();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [id, used]);
+
+  async function submit(e) {
+    e.preventDefault();
+    wait(true);
+    warn("");
+    try {
+      if (used && id) {
+        show((await api("jobs/" + id)).report);
+      } else {
+        const result = await api("trial", {symbol: e.currentTarget.elements.symbol.value.trim().toUpperCase()});
+        track(result.id);
+      }
+    } catch (err) {
+      warn(err.message);
+      const fresh = await api("config").catch(() => null);
+      if (fresh) limit(fresh.user.trial_until);
+    } finally {
+      wait(false);
+    }
+  }
+  return <form onSubmit={submit}>
+    <b>Один гостевой анализ каждые 14 дней</b>
+    {used ? <>
+      <small>Следующий анализ доступен с{" "}{new Date(until * 1000).toLocaleString(document.documentElement.lang)}</small>
+      {id && <button disabled={busy} className="primary">Открыть отчёт</button>}
+    </> : id ? <p role="status">Анализ выполняется{" "}{progress}</p> : <>
+      <label>Тикер<input name="symbol" placeholder="Например, SBER" required pattern="[a-zA-Z0-9_\-]{1,20}"/></label>
+      <small>30 дней · 2 раунда · средний риск. В журнал не сохраняется.</small>
+      <button disabled={busy} className="primary">Попробовать бесплатно</button>
+    </>}
+    <small>Лимит действует для браузера и IP-адреса.</small>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
 export function Account({ api, user, show }) {
   const [register, switchMode] = useState(false);
   const [busy, wait] = useState(false);
@@ -36,8 +105,9 @@ export function Account({ api, user, show }) {
   return <main className="workspace account">
     <section className="panel">
       <h1>{guest ? "Quantora" : "Настройки"}</h1>
-      {guest ? <p>Разбирайте акции вместе с командой ИИ. Войдите, чтобы запустить анализ и сохранить прогноз.</p> :
+      {guest ? <p>Разбирайте акции вместе с командой ИИ. Войдите, чтобы сохранять прогнозы.</p> :
         <p><b>{user.login}</b> · {user.plan.toUpperCase()}</p>}
+      {guest && <Trial {...{ user, api, show }}/>}
       <form onSubmit={submit}>
         {guest && <>
           <div className="tabs">

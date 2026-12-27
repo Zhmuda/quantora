@@ -100,6 +100,10 @@ async def access(request: Request):
     owner.set("" if user["plan"] == "admin" else user["login"] or "")
     if route in PUBLIC:
         return
+    if user["plan"] == "guest" and route in ("/api/trial", "/api/jobs/{key}"):
+        request.state.trial = accounts.guest_keys(request)
+        owner.set(request.state.trial[0])
+        return
     if user["plan"] == "guest":
         raise HTTPException(401, "Войдите в аккаунт")
     if route.startswith("/api/experiments") or (request.method == "POST" and route in SHARED_WRITES):
@@ -156,8 +160,15 @@ def configuration(user):
 
 
 @app.get("/api/config")
-def config(request: Request):
-    return configuration(request.state.user)
+def config(request: Request, response: Response):
+    user = request.state.user
+    if user["plan"] == "guest":
+        keys = accounts.guest_keys(request, response)
+        user["trial_until"] = accounts.trial_until(keys)
+        with lock:
+            user["trial_id"] = next((key for key, job in reversed(jobs.items())
+                                     if job.get("_owner") == keys[0] and (job["state"] == "running" or (job["state"] == "done" and user["trial_until"]))), None)
+    return configuration(user)
 
 
 class Fields(BaseModel):
@@ -345,7 +356,7 @@ def investigate(snapshot, agent, cache, production):
         return snapshot, source + " · не удалось получить или проверить данные"
 
 
-def execute(job, client, snapshot, run, scenario=None, notify=None):
+def execute(job, client, snapshot, run, scenario=None, notify=None, trial=None):
     def progress(role, model, attempt, state, message):
         if notify:
             notify(role, attempt, state)
@@ -414,7 +425,13 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                          financial_context=snapshot.financial_context, news=snapshot.news_items)
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
         warning = ""
-        if snapshot.price is None:
+        if trial:
+            if not result.opinions:
+                with lock:
+                    job.update(state="error", message="Нет данных по тикеру. Попробуйте другой.")
+                return
+            accounts.consume_trial(trial)
+        elif snapshot.price is None:
             warning = "Без начальной цены отчёт не сохраняется в журнале прогнозов."
         elif snapshot.symbol != "DEMO":
             try:
@@ -511,6 +528,18 @@ def run_contract(job,client,run):
     execute(job,client,snapshot,run)
 
 
+class Trial(Fields):
+    symbol: str = Field(pattern=r"^[A-Z0-9_-]{1,20}$")
+
+
+@app.post("/api/trial", status_code=202)
+def guest_analysis(body: Trial, request: Request):
+    if request.state.user["plan"] != "guest":
+        raise HTTPException(403, "Используйте новый анализ")
+    run = Run(snapshot=Snapshot(symbol=body.symbol), adaptive=True, rounds=2, use_history=False)
+    return start(run, request)
+
+
 @app.post("/api/jobs", status_code=202)
 def start(run: Run, request: Request):
     user = request.state.user
@@ -539,6 +568,9 @@ def start(run: Run, request: Request):
     with lock:
         if paper_running or any(j["state"] == "running" for j in jobs.values()):
             raise HTTPException(409, "Другой анализ ещё выполняется")
+        trial = getattr(request.state, "trial", None)
+        if trial and accounts.trial_until(trial):
+            raise HTTPException(429, "Гостевой анализ уже использован")
         if len(jobs) >= 12:
             jobs.pop(next(iter(jobs)))
         key = uuid4().hex
@@ -550,7 +582,7 @@ def start(run: Run, request: Request):
         elif run.contract:
             target, args = run_contract, (job, client, run)
         else:
-            target, args = execute, (job, client, snapshot, run)
+            target, args = execute, (job, client, snapshot, run, None, None, trial)
         job["_owner"] = owner.get()
         context = copy_context()
         Thread(target=context.run, args=(target, *args), daemon=True).start()

@@ -1,7 +1,7 @@
 import os
 import time
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -68,6 +68,50 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/config").json()["user"]["plan"], "admin")
             self.client.post("/api/auth/logout")
             self.assertEqual(self.client.get("/api/history").status_code,401)
+
+    def test_guest_trial(self):
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        self.assertEqual(self.client.get("/api/config").json()["user"]["trial_until"], 0)
+        def launch():
+            response = self.client.post("/api/trial", json={"symbol":"SBER"})
+            self.assertEqual(response.status_code, 202)
+            url = "/api/jobs/" + response.json()["id"]
+            for _ in range(100):
+                job = self.client.get(url).json()
+                if job["state"] != "running":
+                    return job
+                time.sleep(.01)
+            self.fail("Guest analysis timed out")
+
+        with patch.object(web, "investigate", side_effect=lambda snapshot,*args: (snapshot, "test")):
+            self.assertEqual(launch()["state"], "error")
+        with patch.object(web, "investigate", return_value=(replace(demo_snapshot(),symbol="SBER"),"test")):
+            self.assertEqual(launch()["state"], "done")
+        self.assertEqual(self.client.post("/api/trial", json={"symbol":"GAZP"}).status_code,429)
+        self.assertEqual(self.client.get("/api/history").status_code,401)
+        with ForecastMemory(self.path) as journal:
+            self.assertEqual(journal.summary()["forecasts"], [])
+        response = self.client.post("/api/auth/register", json={"login":"trial_user","password":"trial password"})
+        self.assertIn("Max-Age=7776000", response.headers["set-cookie"])
+        self.client.post("/api/auth/logout")
+        self.assertEqual(self.client.post("/api/trial", json={"symbol":"SBER"}).status_code,429)
+        until = self.client.get("/api/config").json()["user"]["trial_until"]
+        self.assertAlmostEqual(until-time.time(), 14*86400, delta=10)
+        with patch("investment_analyst.services.accounts.time.time", return_value=until):
+            self.assertEqual(self.client.get("/api/config").json()["user"]["trial_until"],0)
+
+    def test_guest_network(self):
+        self.client.cookies.clear()
+        with patch.dict(os.environ, QUANTORA_HTTPS="1"):
+            from starlette.requests import Request
+            def keys(ip, browser):
+                return web.accounts.guest_keys(Request({"type":"http","headers":[
+                    (b"x-real-ip",ip), (b"cookie",b"__Host-quantora_guest="+browser)]}))
+            web.accounts.consume_trial(keys(b"192.0.2.1",b"one"))
+            self.assertTrue(web.accounts.trial_until(keys(b"192.0.2.1",b"two")))
+            self.assertTrue(web.accounts.trial_until(keys(b"192.0.2.2",b"one")))
+            self.assertFalse(web.accounts.trial_until(keys(b"192.0.2.2",b"two")))
 
     def test_accounts(self):
         self.client.cookies.clear()
