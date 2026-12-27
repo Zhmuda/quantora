@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Building2, Search } from "lucide-react";
 import { ui } from "../../i18n.js";
+import { EvidenceSearch } from "./Evidence";
 import { Grid } from "../news/DataDesk";
 import "./companies.css";
 
@@ -19,7 +20,7 @@ const indicators = {
 };
 const fmt = n => n == null ? "—" : n.toLocaleString(document.documentElement.lang, {maximumFractionDigits: 3});
 
-function Card({ data, pick, back }) {
+function Card({ api, data, pick, back }) {
   const [key, select] = useState("net_income");
   const rows = data.reports.filter((row, i, all) => row.year !== all[i-1]?.year);
   const keys = ["net_income", ...(data.bank ? ["net_operating_income", "capital"] : ["revenue", "net_debt"]), "div_yield"];
@@ -66,6 +67,7 @@ function Card({ data, pick, back }) {
         ) : <p>Для сравнения нужна одна валюта отчётности.</p>}
         <small>Прочерк означает, что данных нет.</small>
       </section>
+      <EvidenceSearch api={api} symbol={data.symbol}/>
       <section className="panel">
         <h2>Отчётность МСФО</h2>
         <p>Денежные суммы в миллиардах единиц валюты отчёта</p>
@@ -112,7 +114,7 @@ export default function Companies({ api, pick }) {
   const target = /^[A-Z0-9_-]{1,20}$/.test(q) && (!matches.length || list[q]) ? q : matches.length === 1 ? matches[0][0] : null;
   return (
     <div className="issuers">
-      {data ? <Card data={data} pick={pick} back={() => setData(null)}/> : (
+      {data ? <Card api={api} data={data} pick={pick} back={() => setData(null)}/> : (
         <>
           <section className="panel">
             <h1><Building2/>Компании</h1>

@@ -1,6 +1,7 @@
 /** @jsx ui */
 import { ui } from "./i18n.js";
 import logo from "./quantora.svg?inline";
+import { Evidence } from "./features/assets/Evidence";
 import { Consensus } from "./features/assets/Insights";
 import { Moon, Sun, Building2, Compass, Lightbulb, FlaskConical, Settings, PanelLeft } from "lucide-react";
 import React, { useState } from "react";
@@ -244,6 +245,12 @@ function Report({ d }) {
             )
             .join(" · ")}
         </p>
+      )}
+      {d.execution?.report_evidence?.length > 0 && (
+        <details className="panel">
+          <summary>Материалы для финансового аналитика</summary>
+          <Evidence rows={d.execution.report_evidence}/>
+        </details>
       )}
       {d.execution?.events && (
         <details className="panel trace">

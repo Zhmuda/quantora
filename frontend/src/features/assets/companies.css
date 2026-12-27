@@ -33,3 +33,6 @@
 .issuers .plot :is(th,td) { padding:12px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line) }
 .issuers .plot :is(th,td):first-child { position:sticky; left:0; background:var(--surface); text-align:left }
 .workspace .issuers h2 { font-size:1.25rem }
+.evidenceRow { padding:16px 0; border-top:1px solid var(--line); max-width:74ch }
+.evidenceRow a { color:var(--accent); text-decoration:underline }
+.evidenceRow p { margin:8px 0; white-space:pre-wrap }

@@ -24,7 +24,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from investment_analyst.persistence import storage
@@ -44,7 +44,7 @@ from investment_analyst.domain.models import MarketSnapshot
 from investment_analyst.ai.openrouter import OpenRouterClient, OpenRouterModels
 from investment_analyst.data import research as smartlab
 from investment_analyst.data.research import collect
-from investment_analyst.persistence import issuers
+from investment_analyst.persistence import issuers, evidence
 from investment_analyst.analysis.backtest import backtest
 from investment_analyst.analysis.ideas import evaluate, liquid
 from investment_analyst.services import overview
@@ -267,6 +267,35 @@ def ideas(body: Watchlist):
     return sorted(rows, key=lambda r: ("score" not in r, -r.get("score", 0)))
 
 
+@app.get("/api/issuers/{symbol}/evidence")
+def report_evidence(symbol: str, q: str = ""):
+    if len(q) > 120 or not re.fullmatch(r"[A-Z0-9_-]{1,20}", symbol.upper()):
+        raise HTTPException(400, "Проверьте тикер и запрос")
+    return evidence.search(symbol.upper(), q)
+
+
+class Excerpt(Fields):
+    symbol: str = Field(pattern=r"^[A-Z0-9_-]{1,20}$")
+    year: int = Field(ge=2000, le=2099)
+    source: HttpUrl
+    page: int = Field(ge=1, le=10000)
+    body: str = Field(min_length=1, max_length=600)
+    remove: bool = False
+
+
+@app.post("/api/admin/excerpts/{symbol}")
+def manage_excerpts(symbol: str, item: Excerpt | None = None):
+    if not re.fullmatch(r"[A-Z0-9_-]{1,20}", symbol) or is_neo(symbol):
+        raise HTTPException(400, "Проверьте тикер")
+    if item:
+        url = item.source
+        if (item.symbol != symbol or item.year > today().year or url.scheme != "https"
+                or url.username or url.password or len(str(url)) > 400):
+            raise HTTPException(400, "Проверьте тикер, год и HTTPS-ссылку")
+        evidence.edit(symbol, item.year, str(url), item.page, None if item.remove else item.body)
+    return evidence.search(symbol, notes_only=True)
+
+
 @app.get("/api/issuers")
 def issuer_directory():
     return issuers.directory()
@@ -419,7 +448,8 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                 history = memory.track_record(snapshot.symbol, run.horizon)
         team = LLMCoordinator(client, rounds=run.rounds, retry=True, progress=progress,
                               history=history, horizon=run.horizon, scenario=scenario,
-                              profile=run.profile, investigate=lookup if adaptive and not initial else None)
+                              profile=run.profile, investigate=lookup if adaptive and not initial else None,
+                              retrieve=evidence.retrieve)
         result = team.evaluate(snapshot)
         snapshot = team.snapshot
         if team.failed:
@@ -444,7 +474,8 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
         execution = dict(profile=run.profile if run.rounds else None, proposed=team.proposed,
                          profile_signals=team.profile_signals, risk_block=team.block, research=initial + team.research_log, comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
                          market_context=snapshot.market_context, models=asdict(client.models), events=job["events"],
-                         financial_context=snapshot.financial_context, news=snapshot.news_items)
+                         financial_context=snapshot.financial_context, news=snapshot.news_items,
+                         report_evidence=team.report_evidence)
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
         warning = ""
         if job.get("_quota_day") and result.opinions:

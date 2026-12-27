@@ -20,6 +20,10 @@ ISSUERS = """
 CREATE TABLE IF NOT EXISTS issuers(
     symbol TEXT PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
     checked TEXT NOT NULL, snapshot TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS report_excerpts(
+    symbol TEXT NOT NULL, year INTEGER NOT NULL, source TEXT NOT NULL,
+    page INTEGER NOT NULL, body TEXT NOT NULL,
+    PRIMARY KEY(symbol,year,source,page));
 CREATE TABLE IF NOT EXISTS annual_reports(
     symbol TEXT REFERENCES issuers(symbol), year INTEGER NOT NULL,
     revision INTEGER NOT NULL, observed TEXT NOT NULL, payload TEXT NOT NULL,

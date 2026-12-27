@@ -247,6 +247,33 @@ class WebTests(unittest.TestCase):
         self.assertEqual(report["execution"]["profile"], "balanced")
         self.assertEqual(self.client.post("/api/jobs", json={"profile":"unknown"}).status_code, 422)
 
+    def test_excerpts_in_analysis(self):
+        from investment_analyst.services import feed
+        note = dict(symbol="TEST", year=2024, source="https://example.org/annual", page=9,
+                    body="Чистая прибыль выросла.")
+        admin = "/api/admin/excerpts/TEST"
+        url = "/api/issuers/TEST/evidence"
+        with patch.object(feed, "DB", self.path.with_name("events.db")):
+            for bad in [dict(page=0), dict(source="http://example.org"), dict(symbol="OTHER"),
+                        dict(body=" "), dict(source="https://user:password@example.org")]:
+                self.assertIn(self.client.post(admin, json={**note, **bad}).status_code, (400, 422))
+            for _ in range(2):
+                self.assertEqual(len(self.client.post(admin, json=note).json()), 1)
+            self.assertEqual(self.client.get(url, params={"q":"прибыль 2024"}).json()[0]["page"], 9)
+            self.assertFalse(self.client.get(url, params={"q":"2023"}).json())
+            self.assertFalse(self.client.get("/api/issuers/OTHER/evidence").json())
+            job = self.run_job(snapshot=dict(symbol="TEST", pe=7, price=100), rounds=0)
+            self.assertEqual(job["state"], "done")
+            self.assertEqual(job["report"]["execution"]["report_evidence"][0]["body"], note["body"])
+            prompts = [c.args[1][1]["content"] for c in self.router.call_args_list]
+            self.assertEqual(sum(note["body"] in prompt for prompt in prompts), 1)
+            self.assertEqual(len(prompts), 4)
+            self.assertEqual(self.client.post(admin, json=dict(note, remove=True)).json(), [])
+            self.client.headers.pop("x-admin-password")
+            self.assertEqual(self.client.post(admin, json=note).status_code, 401)
+            self.client.cookies.clear()
+            self.assertEqual(self.client.get(url).status_code, 401)
+
     def test_bank_without_sentiment(self):
         data = dict(asdict(demo_snapshot()), symbol="TEST", news_sentiment=None,
                     operating_income_growth_pct=7, revenue_growth_pct=None,

@@ -1,5 +1,6 @@
 /** @jsx ui */
 import { ui } from "../../i18n.js";
+import { ExcerptAdmin } from "../assets/Evidence";
 import { Health, Expectations, Studies, Simulator } from "../news/DataDesk";
 import React, { useEffect, useState } from "react";
 const fmt = (x) =>
@@ -146,13 +147,15 @@ function Admin({ api, run }) {
         location.assign("/");
       })}>Войти как администратор на 30 минут</button>
       <div className="tools">
-        {["Источники", "Диагностика", "Ожидания"].map((t) => (
+        {["Источники", "Диагностика", "Ожидания", "Выдержки"].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
         ))}
       </div>
-      {tab === "Диагностика" ? (
+      {tab === "Выдержки" ? (
+        <ExcerptAdmin {...{api, password, run}}/>
+      ) : tab === "Диагностика" ? (
         <Health {...{ api, run, password, defaults }} />
       ) : tab === "Ожидания" ? (
         <Expectations {...{ api, run, password }} />

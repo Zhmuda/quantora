@@ -21,9 +21,18 @@ with tempfile.TemporaryDirectory() as folder:
  from investment_analyst.persistence import issuers
  snapshot = {"report": {"checked": feed.now().isoformat()}}
  for profit in (100, 100, 110):
-  issuers.save("TEST", "Test", "fixture", snapshot, {2025: {"net_income": profit}})
+  issuers.save("TEST", "Test", "fixture", snapshot, {2025: {"net_income": profit, "currency":"RUB"}})
  assert issuers.cached("TEST") == snapshot
  assert [r["revision"] for r in issuers.history("TEST")["reports"]] == [2, 1]
+ from investment_analyst.persistence import evidence
+ evidence.edit("TEST", 2025, "https://example.org/report", 12, "Изменения долгосрочного долга")
+ assert evidence.search("TEST", "долг 2025")[0]["page"] == 12
+ assert "110 млрд RUB" in evidence.search("TEST", "прибыль")[0]["body"]
+ assert len(evidence.retrieve("TEST", "Как изменился долг в 2025 году?")) == 1
+ assert not evidence.search("TEST", "долг 2024")
+ assert not evidence.search("TEST", "долг прибыль")
+ assert len(evidence.search("TEST", "2024 2025")) == 2
+ assert evidence.search("TEST", "2025")[0]["page"] == 0
  diagnostics.maintain()
  assert any(t['name']=='articles' and t['size']>0 for t in diagnostics.summary()['tables'])
  manual.setup();assert manual.runs()==[]
