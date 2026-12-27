@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ArrowUpRight, Building2, Search } from "lucide-react";
 import { ui } from "../../i18n.js";
+import Dividends from "./Dividends";
 import { EvidenceSearch } from "./Evidence";
 import { Grid } from "../news/DataDesk";
 import "./companies.css";
@@ -67,6 +68,7 @@ function Card({ api, data, pick, back }) {
         ) : <p>Для сравнения нужна одна валюта отчётности.</p>}
         <small>Прочерк означает, что данных нет.</small>
       </section>
+      <Dividends api={api} data={data}/>
       <EvidenceSearch api={api} symbol={data.symbol}/>
       <section className="panel">
         <h2>Отчётность МСФО</h2>

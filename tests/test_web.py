@@ -273,6 +273,21 @@ class WebTests(unittest.TestCase):
             self.client.cookies.clear()
             self.assertEqual(self.client.get(url).status_code, 401)
 
+    def test_corporate_calendar(self):
+        from investment_analyst.services import feed
+        from datetime import datetime, timezone
+        row = """<tr><td>12.01.2026</td><td></td><td>
+          <a href="/forum/TEST">TEST: Совет директоров</a></td></tr>"""
+        html = """<table class="trades-table events"><tr><th>Дата</th><th>Страна</th>
+          <th>Описание</th></tr>""" + row * 2 + row.replace("12.", "11.") + row.replace("/forum/", "/blog/") + "</table>"
+        events = web.economy.parse("events", html)
+        self.assertEqual(len(events), 2)
+        with patch.object(feed, "DB", self.path.with_name("calendar.db")), \
+             patch.object(feed, "now", return_value=datetime(2026, 1, 12, tzinfo=timezone.utc)), \
+             patch.object(web.economy, "download", return_value=events):
+            self.assertEqual(self.client.get("/api/economy/events").json()["rows"],
+                             [dict(symbol="TEST", date="2026-01-12", title="Совет директоров")])
+
     def test_economy_tables(self):
         parse = web.economy.parse
         def table(headers, cells, kind="data"):

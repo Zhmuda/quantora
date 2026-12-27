@@ -40,22 +40,25 @@ function YieldCurve({ rows }) {
   );
 }
 
-function Calendar({ rows }) {
+function Calendar({ rows, events }) {
   const [filter, setFilter] = useState("");
   const entries = rows.filter(r => r.symbol.includes(filter.trim().toUpperCase()));
   return (
     <>
-      <p>Дата закрытия реестра определяет список получателей. Зачисление денег происходит позже. Рекомендация совета директоров ещё не гарантирует выплату.</p>
+      {events ? <p>Даты могут измениться. Сверяйте их с сообщениями эмитента.</p> : <p>Дата закрытия реестра определяет список получателей. Зачисление денег происходит позже. Рекомендация совета директоров ещё не гарантирует выплату.</p>}
       <input type="search" aria-label="Фильтр по тикеру" placeholder="Фильтр по тикеру"
         value={filter} onChange={e => setFilter(e.target.value)}/>
+      {events ? <Grid rows={entries.map(r => ({...r, date:day(r.date)}))}
+        cols={{date:"Дата",symbol:"Тикер",title:"Событие"}}/> :
       <Grid rows={entries.map(r => ({...r, record:day(r.record), amount:fmt(r.amount),
         status:r.recommended ? "Рекомендация СД" : "Предварительно"}))}
-        cols={{record:"Закрытие реестра",symbol:"Тикер",period:"Период",amount:"₽ на акцию",status:"Статус"}}/>
+        cols={{record:"Закрытие реестра",symbol:"Тикер",period:"Период",amount:"₽ на акцию",status:"Статус"}}/>}
     </>
   );
 }
 
-function Block({ api, kind, title }) {
+export function Block({ api, kind, title, symbol }) {
+  const calendar = kind === "events" || kind === "dividends";
   const [data, set] = useState();
   useEffect(() => {
     let active = true;
@@ -63,7 +66,7 @@ function Block({ api, kind, title }) {
       .catch(() => {if (active) set({rows:[], stale:true});});
     return () => {active = false;};
   }, [api, kind]);
-  const rows = data?.rows || [];
+  const rows = (data?.rows || []).filter(r => !symbol || r.symbol === symbol);
   const first = rows[0];
   return (
     <section className={"panel econ-" + kind}>
@@ -82,13 +85,18 @@ function Block({ api, kind, title }) {
           <small>Официальный курс за единицу валюты</small>
         </>}
         {kind === "curve" && <YieldCurve rows={rows}/>}
-        {kind === "dividends" && <Calendar rows={rows}/>}
+        {calendar && (symbol ? rows.map((r,i) => (
+          <div key={i} className="eventLine">
+            <b>{day(r.date || r.record)}</b>
+            {r.title || <span>{r.period} · {fmt(r.amount)} ₽ · {r.recommended ? "Рекомендация СД" : "Предварительно"}</span>}
+          </div>
+        )) : <Calendar rows={rows} events={kind === "events"}/>)}
       </>}
       {data && !data.stale && !first && <p>Нет предстоящих дат в источнике.</p>}
       {data?.source && <footer>
-        <a href={data.source} target="_blank" rel="noreferrer">{kind === "dividends" ? "SMART-LAB ↗" : "Банк России ↗"}</a>
-        {first?.date && <span>{kind === "inflation" ? month(first.date) : day(first.date)}</span>}
-        {data.checked && (data.stale || kind === "dividends") &&
+        <a href={data.source} target="_blank" rel="noreferrer">{calendar ? "SMART-LAB ↗" : "Банк России ↗"}</a>
+        {!calendar && first?.date && <span>{kind === "inflation" ? month(first.date) : day(first.date)}</span>}
+        {data.checked && (data.stale || calendar) &&
           <small>Получено · {new Date(data.checked).toLocaleString(document.documentElement.lang)}</small>}
       </footer>}
     </section>
@@ -102,6 +110,7 @@ export default function Economy({ api }) {
       <Block api={api} kind="inflation" title="Инфляция"/>
       <Block api={api} kind="fx" title="Курсы валют"/>
       <Block api={api} kind="curve" title="Кривая ОФЗ"/>
+      <Block api={api} kind="events" title="Корпоративные события"/>
       <Block api={api} kind="dividends" title="Дивидендный календарь"/>
     </div>
   );

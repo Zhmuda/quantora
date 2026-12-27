@@ -36,3 +36,8 @@
 .evidenceRow { padding:16px 0; border-top:1px solid var(--line); max-width:74ch }
 .evidenceRow a { color:var(--accent); text-decoration:underline }
 .evidenceRow p { margin:8px 0; white-space:pre-wrap }
+.payoutCalc { display:grid; gap:16px; align-items:center; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); padding:20px; margin:16px 0; background:var(--tint); border-radius:var(--radius) }
+.payoutCalc b { display:block; color:var(--accent); font-size:1.25rem }
+.payoutCalc label { display:grid; gap:4px }
+.payoutCalc input { min-width:0; width:100% }
+.issuers .payout a { color:var(--accent); text-decoration:underline }

@@ -29,7 +29,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from investment_analyst.persistence import storage
 from investment_analyst.data import neo
-from investment_analyst.analysis import anomalies
+from investment_analyst.analysis import anomalies, dividends
 from investment_analyst.analysis import laboratory
 from investment_analyst.data import sources
 from investment_analyst.services import diagnostics
@@ -307,13 +307,15 @@ def company_card(symbol: str):
     if not re.fullmatch(r"[A-Z0-9_-]{1,20}", symbol) or is_neo(symbol):
         raise HTTPException(400, "Проверьте тикер")
     try:
-        smartlab.report(symbol)
+        snapshot = smartlab.report(symbol)
     except smartlab.ERRORS:
         archive = issuers.history(symbol)
         if archive:
             return dict(archive, stale=True)
         raise HTTPException(503, "Не удалось загрузить отчётность. Проверьте тикер или повторите позже.")
-    return issuer_history(symbol)
+    data = issuer_history(symbol)
+    data["estimate"] = dividends.estimate(data, snapshot["report"], feed.now().date())
+    return data
 
 
 @app.get("/api/issuers/{symbol}")

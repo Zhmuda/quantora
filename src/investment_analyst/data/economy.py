@@ -14,6 +14,7 @@ SOURCES = {
     "inflation": "https://www.cbr.ru/hd_base/infl/",
     "curve": "https://www.cbr.ru/hd_base/zcyc_params/",
     "fx": "https://www.cbr.ru/currency_base/daily/",
+    "events": "https://smart-lab.ru/calendar/stocks/",
     "dividends": "https://smart-lab.ru/dividends/",
 }
 LOCKS = {key: Lock() for key in SOURCES}
@@ -42,8 +43,33 @@ def dividends(table):
     return sorted(rows, key=lambda r: (r["record"], r["symbol"]))[:300]
 
 
+def corporate_events(table):
+    events = {}
+    for tr in table.select("tr"):
+        cells = tr.find_all("td", recursive=False)
+        if len(cells) < 3:
+            continue
+        link = cells[2].select_one('a[href^="/forum/"]')
+        if not link or not re.fullmatch(r"/forum/[A-Z0-9_-]{1,20}/?", link["href"]):
+            continue
+        symbol = link["href"].split("/")[2]
+        title = " ".join(link.stripped_strings).removeprefix(symbol + ":").strip()[:300]
+        try:
+            day = date_iso(cells[0].get_text(strip=True))
+        except ValueError:
+            continue
+        if title:
+            events[day, symbol, title] = dict(date=day, symbol=symbol, title=title)
+    return [events[k] for k in sorted(events)[:300]]
+
+
 def parse(key, html):
     page = BeautifulSoup(html, "html.parser")
+    if key == "events":
+        table = page.select_one("table.trades-table.events")
+        if not table or [th.get_text(strip=True) for th in table.select("th")][:3] != ["Дата", "Страна", "Описание"]:
+            raise ValueError("Unexpected calendar")
+        return corporate_events(table)
     table = page.select_one("table.trades-table" if key == "dividends" else "table.data")
     if not table:
         raise ValueError("Missing table")
@@ -82,7 +108,7 @@ def download(key):
             if len(body) > 1_000_000:
                 raise ValueError("Large response")
     rows = parse(key, body.decode("utf-8"))
-    if not rows or any(row.get("value", 0) is None for row in rows):
+    if (not rows and key not in ("events", "dividends")) or any(row.get("value", 0) is None for row in rows):
         raise ValueError("No published values")
     return rows
 
@@ -101,6 +127,7 @@ def snapshot(key):
             data["retry"] = (now + timedelta(minutes=10 if data["stale"] else 60)).isoformat()
             feed.put(name, data)
         rows = data.get("rows", [])
-        if key == "dividends":
-            rows = [r for r in rows if r["record"] >= now.date().isoformat()]
+        if key in ("dividends", "events"):
+            field = "record" if key == "dividends" else "date"
+            rows = [r for r in rows if r[field] >= now.date().isoformat()]
         return dict(source=SOURCES[key], checked=data.get("checked"), stale=data["stale"], rows=rows)
