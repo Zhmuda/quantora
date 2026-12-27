@@ -97,6 +97,7 @@ class ForecastMemory:
             item = dict(row)
             report = json.loads(item.pop("report"))
             item["confidence"] = report.get("confidence")
+            item["risk_block"] = report.get("execution", {}).get("risk_block")
             item["risk"] = (report.get("risk") or {}).get("severity")
             scenario = report.get("execution", {}).get("scenario") or {}
             item["levels"] = {k: scenario[k] for k in ("side", "target", "stop") if k in scenario}

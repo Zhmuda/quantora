@@ -297,6 +297,7 @@ def controls(client, snapshot, run, base, payload, history, progress):
                 client,
                 rounds=rounds,
                 history=history if memory else {},
+                profile=run.profile,
                 horizon=run.horizon,
                 progress=progress,
             )

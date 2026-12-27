@@ -64,6 +64,11 @@ RISK = record(severity={"type": "string", "enum": ["low", "medium", "high"]},
               rationale=TEXT, checks=TEXTS)
 
 
+FOLLOW_UP = record(**ARGUMENT["properties"], requests=array(record(
+    agent={"type": "string", "enum": list(ROLES)}, question=TEXT)))
+RISK_DETAIL = record(**RISK["properties"], data_quality={"type": "string", "enum": ["sufficient", "critical"]})
+
+
 class DebateManager:
     def __init__(self, rounds):
         if type(rounds) is not int or not 0 <= rounds <= 3:
@@ -82,8 +87,11 @@ class DebateManager:
 
 
 class LLMCoordinator:
-    def __init__(self, client: OpenRouterClient, *, rounds: int = 0, retry=False, progress=None, history=None, horizon=30, scenario=None):
+    def __init__(self, client: OpenRouterClient, *, rounds: int = 0, retry=False, progress=None, history=None, horizon=30, scenario=None,
+                 profile="balanced", investigate=None):
         self.manager = DebateManager(rounds)
+        self.profile = profile
+        self.investigate = investigate
         if horizon not in HORIZONS:
             raise ValueError("Недопустимый горизонт")
         self.horizon = horizon
@@ -148,7 +156,7 @@ class LLMCoordinator:
                               attempt, "done", "")
             return result
 
-    def analyze(self, role: str, snapshot: MarketSnapshot) -> AgentOpinion:
+    def analyze(self, role: str, snapshot: MarketSnapshot, question="") -> AgentOpinion:
         task, fields = ROLES[role]
         if role == "news" and snapshot.news_sentiment is None:
             fields = ("news_items",)
@@ -179,6 +187,9 @@ class LLMCoordinator:
             task += " Различай макрофон и факты о компании. Проверяй даты и конфликтующие индикаторы."
         if role == "fundamental" and snapshot.financial_context:
             payload["financial_context"] = snapshot.financial_context
+        if question:
+            payload["question"] = question
+            task += " Повторно оцени вывод с учётом новых фактов. Ответь на question в rationale, укажи источник и ограничения."
         answer = self._ask(role, task + " Приведи конкретные факты в evidence.",
                            payload, OPINION)
         if not answer["evidence"]:
@@ -215,6 +226,10 @@ class LLMCoordinator:
         return roles
 
     def evaluate(self, snapshot: MarketSnapshot, *, anomaly=None) -> InvestmentConclusion:
+        self.snapshot = snapshot
+        self.research_log = []
+        self.block = ""
+        self.proposed = None
         self.failed = False
         self.last_success = None
         debate = []
@@ -252,23 +267,70 @@ class LLMCoordinator:
                 context["scenario_to_challenge"] = self.scenario
             if self.manager.rounds:
                 context.update(snapshot=asdict(snapshot), debate=[])
+                checked = set()
+                requests = {}
                 for number, role, task in self.manager.schedule():
-                    answer = self._ask(role, task, {**context, "round": number}, ARGUMENT)
+                    follow = self.investigate and number < self.manager.rounds
+                    if follow:
+                        task += " В requests укажи, кому и какой конкретный вопрос поручить до следующего раунда. Если проверка не нужна, верни []."
+                    answer = self._ask(role, task, {**context, "round": number}, FOLLOW_UP if follow else ARGUMENT)
+                    for request in answer.get("requests", []):
+                        requests.setdefault(request["agent"], request["question"])
                     if not answer["evidence"]:
                         raise ValueError("Аргумент без фактов")
                     turn = DebateTurn(number, role, answer["argument"], tuple(answer["evidence"]),
                                       answer["invalidation"])
                     debate.append(turn)
                     context["debate"].append(asdict(turn))
+                    if role != "bear" or not follow:
+                        continue
+                    for conflict in conflicts:
+                        for agent in conflict.agents:
+                            if agent in ROLES:
+                                requests.setdefault(agent, conflict.question)
+                    if self.manager.rounds == 3:
+                        for agent in ("fundamental", "news", "technical", "macro"):
+                            requests.setdefault(agent, "Проверь полноту данных и сопоставь с источником.")
+                    changed = False
+                    pending = [agent for agent in requests if agent not in checked][:3]
+                    for agent in pending:
+                        checked.add(agent)
+                        question = requests[agent]
+                        updated, source = self.investigate(snapshot, agent)
+                        entry = dict(round=number, agent=agent, question=question, source=source)
+                        self.research_log.append(entry)
+                        if updated == snapshot:
+                            continue
+                        role = agent
+                        before = next((o for o in opinions if o.agent == agent), None)
+                        revised = self.analyze(agent, updated, question)
+                        entry.update(before=before.signal.value if before else None,
+                                     after=revised.signal.value, rationale=revised.rationale)
+                        if before:
+                            opinions[opinions.index(before)] = revised
+                        else:
+                            opinions.append(revised)
+                        self.snapshot = snapshot = updated
+                        changed = True
+                    if changed:
+                        role = "critic"
+                        conflicts = self.review(opinions)
+                        context.update(snapshot=asdict(snapshot), opinions=[asdict(o) for o in opinions],
+                                       conflicts=[asdict(c) for c in conflicts])
+                    context["research"] = self.research_log
                 role = "risk"
+                aggressive = self.profile == "aggressive"
                 assessment = self._ask(role, "Независимо оцени риск ошибки прогноза, качество "
                                        "данных и уязвимости обеих позиций. Укажи проверки. "
-                                       "При критической неопределённости выбери high.", context, RISK)
+                                       "При критической неопределённости выбери high. " +
+                                       ("Отдельно оцени data_quality: critical при ненадёжных или недостаточных данных, "
+                                        "sufficient при достаточных фактах, даже если актив волатилен." if aggressive else ""),
+                                       context, RISK_DETAIL if aggressive else RISK)
                 if not assessment["checks"]:
                     raise ValueError("Не указаны проверки риска")
                 risk = RiskAssessment(assessment["severity"], assessment["rationale"],
                                       tuple(assessment["checks"]))
-                context["risk"] = asdict(risk)
+                context["risk"] = assessment
             role = "coordinator"
             weights = {}
             for o in opinions:
@@ -283,13 +345,26 @@ class LLMCoordinator:
             result = self._ask(role, "Синтезируй мнения, учти возражения и перечисли проверки. "
                                "Разрешены HOLD или направление score при модуле от 0.25. "
                                "Сопоставь доводы дебатов, если они есть. "
-                               "При конфликте или риске high разрешён только HOLD.",
+                               "При критическом конфликте выбери HOLD. Оцени направление до применения профиля риска.",
                                {**context, "score": score}, DECISION)
             signal = Signal(result["signal"])
-            if risk and risk.severity == "high" and signal != Signal.HOLD:
-                return conclusion(snapshot.symbol, Signal.HOLD, 0, score,
-                                  "Высокий риск. " + risk.rationale, conflicts,
-                                  risk.checks + tuple(c.question for c in conflicts), tuple(opinions))
+            self.proposed = signal.value
+            if risk and signal != Signal.HOLD:
+                support = sum(o.signal == signal and o.confidence > 0 for o in opinions)
+                if assessment.get("data_quality") == "critical":
+                    self.block = "Недостаточно надёжных данных."
+                elif any(c.severity == "high" for c in conflicts):
+                    self.block = "Осталось критическое противоречие."
+                elif self.profile == "conservative" and risk.severity != "low":
+                    self.block = "Консервативный профиль допускает только низкий риск."
+                elif risk.severity == "high" and self.profile != "aggressive":
+                    self.block = "Высокий риск превышает допустимый для профиля."
+                elif risk.severity == "high" and (support < 2 or signal.score * score < .5):
+                    self.block = "Для высокого риска нужны два подтверждения и оценка направления от 0,5."
+                if self.block:
+                    return conclusion(snapshot.symbol, Signal.HOLD, 0, score, self.block + " " + risk.rationale,
+                                      conflicts, tuple(result["required_checks"]) + risk.checks +
+                                      tuple(c.question for c in conflicts), tuple(opinions))
             if signal != Signal.HOLD and (not result["confidence"] or signal.score * score < 0.25 or
                                           any(c.severity == "high" for c in conflicts)):
                 raise ValueError("Сигнал не прошёл проверку согласованности")

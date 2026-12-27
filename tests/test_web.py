@@ -129,6 +129,31 @@ class WebTests(unittest.TestCase):
         for invalid in ({"price": 0}, {"rsi14": 101}):
             self.assertEqual(self.client.post("/api/jobs", json={"snapshot": {"symbol": "TEST", **invalid}}).status_code, 422)
 
+    def test_adaptive_research(self):
+        calls = []
+        def delegate(model, messages, *, schema):
+            result = answer(model, messages, schema=schema)
+            if "requests" in schema["properties"]:
+                result["requests"] = [{"agent": "fundamental", "question": "Какой P/E?"},
+                                      {"agent": "news", "question": "Новости?"}]
+            calls.append(messages[1]["content"])
+            return result
+
+        self.router.side_effect = delegate
+        data = dict(values={"pe": 9, "sector_pe": 12}, report_url="https://smart-lab.ru/", report=None,
+                    news=[dict(title="Прибыль", date="2026", url="https://smart-lab.ru/1")])
+        with patch.object(web, "collect", return_value=data) as source:
+            job = self.run_job(snapshot=dict(symbol="TEST", price=100, pe=7), adaptive=True, rounds=2)
+        source.assert_called_once_with("TEST")
+        self.assertEqual(job["state"], "done")
+        report = job["report"]
+        self.assertEqual(len(report["execution"]["research"]), 2)
+        self.assertEqual(report["opinions"][1]["metrics"], {"pe": 7, "sector_pe": 12})
+        self.assertIn("Какой P/E?", calls[-4])
+        self.assertIn("Прибыль", calls[-4])
+        self.assertEqual(report["execution"]["profile"], "balanced")
+        self.assertEqual(self.client.post("/api/jobs", json={"profile":"unknown"}).status_code, 422)
+
     def test_bank_without_sentiment(self):
         data = dict(asdict(demo_snapshot()), symbol="TEST", news_sentiment=None,
                     operating_income_growth_pct=7, revenue_growth_pct=None,

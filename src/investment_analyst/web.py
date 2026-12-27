@@ -142,6 +142,9 @@ class Candidate(Fields):
 
 
 class Run(Fields):
+    profile: Literal["conservative", "balanced", "aggressive"] = "balanced"
+    adaptive: bool = False
+    production: bool = False
     compare_scan: int | None = Field(default=None,gt=0)
     news_ids: list[int] | None = Field(default=None, max_length=12)
     contract: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,20}$")
@@ -232,17 +235,95 @@ def quotes(symbol: str, production: bool = False):
     return dict(snapshot=report.snapshot, votes=quant.diagnostics(report), quote_time=report.quote_time, last_candle=report.last_candle)
 
 
+def investigate(snapshot, agent, cache, production):
+    """Only trusted adapters choose URLs. Keep manual inputs and fetch each channel once."""
+    symbol = snapshot.symbol
+    source = "T-Invest" if agent == "technical" else "SMART-LAB и ленты новостей"
+    try:
+        if agent == "technical":
+            quote = TInvestMarketDataAdapter(production=production).fetch(symbol)
+            source += " · " + quote.quote_time.isoformat()
+            market = json.loads(snapshot.market_context or "{}")
+            market["T-Invest"] = {"source": source, "price": quote.snapshot.price,
+                                  "last_candle": quote.last_candle.isoformat()}
+            additions = {k: getattr(quote.snapshot, k) for k in
+                         ("price", "change_1m_pct", "sma50", "sma200", "rsi14", "volume_ratio")
+                         if getattr(snapshot, k) is None}
+            additions["market_context"] = json.dumps(market, ensure_ascii=False)
+        else:
+            if "data" not in cache:
+                cache["data"] = None
+                cache["data"] = collect(symbol)
+            data = cache["data"]
+            if not data:
+                return snapshot, source + " · источник недоступен"
+            additions = {}
+            if agent == "fundamental":
+                source = data["report_url"]
+                additions = {k: v for k, v in data["values"].items()
+                             if k in ("pe", "sector_pe", "operating_income_growth_pct", "revenue_growth_pct",
+                                      "debt_to_equity") and getattr(snapshot, k) is None}
+                if data["report"]:
+                    facts = json.dumps(data["values"], ensure_ascii=False)
+                    detail = source + " · " + facts
+                    if not snapshot.financial_context:
+                        detail += " · " + json.dumps(data["report"], ensure_ascii=False)[:1000]
+                    if detail not in snapshot.financial_context:
+                        combined = (snapshot.financial_context + "\n" + detail).strip()
+                        if len(combined) <= 1500:
+                            additions["financial_context"] = combined
+            elif agent == "news":
+                items = list(snapshot.news_items)
+                for row in data["news"][:12]:
+                    if any(row["title"] in item or row["url"] in item for item in items):
+                        continue
+                    line = f'{row["date"]} · {row["title"]} · {row["url"]}'
+                    if len(items) < 50 and sum(map(len, items)) + len(line) <= 16000:
+                        items.append(line)
+                        additions["news_items"] = items
+            elif agent == "macro":
+                market = json.loads(snapshot.market_context or "{}")
+                rows = [r["date"] + " " + r["title"] for r in data["macro"]]
+                if rows and not market.get("macro_headlines"):
+                    market["macro_headlines"] = rows
+                    additions["market_context"] = json.dumps(market, ensure_ascii=False)
+        if additions:
+            updated = checked_snapshot(Snapshot(**{**asdict(snapshot), **additions}))
+            return updated, source
+        return snapshot, source + " · новых данных нет"
+    except Exception:
+        return snapshot, source + " · не удалось получить или проверить данные"
+
+
 def execute(job, client, snapshot, run, scenario=None, notify=None):
     def progress(role, model, attempt, state, message):
         if notify:
             notify(role, attempt, state)
         with lock:
             if state == "running":
+                if attempt == 1 and adaptive and role in ("technical", "news", "fundamental", "macro", "critic") and any(
+                        e["role"] == "bear" for e in job["events"]):
+                    job["total"] += 1
                 job["events"].append(dict(role=role, attempt=attempt, requested=getattr(client.models, role)))
             job["events"][-1].update(model=model, state=state, message=message)
 
     try:
         history = {}
+        cache = {}
+        adaptive = run.adaptive and run.rounds >= 2 and run.snapshot is not None
+        def lookup(current, agent):
+            with lock:
+                job["message"] = "Идёт дополнительная проверка источников…"
+            updated, source = investigate(current, agent, cache, run.production)
+            with lock:
+                job["message"] = ""
+            return updated, source
+
+        initial = []
+        if adaptive and not LLMCoordinator.active_roles(snapshot):
+            for agent in ("technical", "fundamental", "news", "macro"):
+                snapshot, source = lookup(snapshot, agent)
+                initial.append(dict(agent=agent, question="Поиск исходных данных", source=source, round=0))
         if snapshot.market_context:
             context=json.loads(snapshot.market_context)
             if "IMOEX_20_sessions" not in context and context.get("strategy_votes"):
@@ -254,8 +335,10 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
             with ForecastMemory() as memory:
                 history = memory.track_record(snapshot.symbol, run.horizon)
         team = LLMCoordinator(client, rounds=run.rounds, retry=True, progress=progress,
-                              history=history, horizon=run.horizon, scenario=scenario)
+                              history=history, horizon=run.horizon, scenario=scenario,
+                              profile=run.profile, investigate=lookup if adaptive and not initial else None)
         result = team.evaluate(snapshot)
+        snapshot = team.snapshot
         if team.failed:
             with lock:
                 if job["events"]:
@@ -275,7 +358,8 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
             comparisons = laboratory.controls(client,snapshot,run,result,payload,stats,observe)
             with lock:
                 job["total"]=len(job["events"])
-        execution = dict(comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
+        execution = dict(profile=run.profile if run.rounds else None, proposed=team.proposed,
+                         risk_block=team.block, research=initial + team.research_log, comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
                          market_context=snapshot.market_context, models=asdict(client.models), events=job["events"],
                          financial_context=snapshot.financial_context, news=snapshot.news_items)
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
@@ -289,7 +373,7 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
             except Exception:
                 warning = "Отчёт готов, но запись в журнал не удалась. Сохраните результаты до закрытия страницы."
         with lock:
-            job.update(state="done", report=report, message=warning)
+            job.update(state="done", report=report, message=warning, total=sum(e["state"] == "done" for e in job["events"]))
     except Exception:
         with lock:
             job.update(state="error", message="Сбой обработки. Проверьте данные и соединение.")

@@ -93,6 +93,26 @@ class LLMTests(unittest.TestCase):
         self.assertFalse(self.team.failed)
         self.assertEqual([o.agent for o in result.opinions], ["technical", "fundamental"])
 
+    def test_profiles(self):
+        turn = dict(argument="A", evidence=["B"], invalidation="C")
+        for profile, severity, quality, expected in [
+            ("conservative", "medium", None, Signal.HOLD),
+            ("balanced", "medium", None, Signal.BUY),
+            ("balanced", "high", None, Signal.HOLD),
+            ("aggressive", "high", "sufficient", Signal.BUY),
+            ("aggressive", "high", "critical", Signal.HOLD),
+        ]:
+            risk = dict(severity=severity, rationale="Риск", checks=["Цена"])
+            if quality:
+                risk["data_quality"] = quality
+            self.http.side_effect = [response(x) for x in
+                                     (OP, OP, OP, {"conflicts": []}, turn, turn, risk, FINAL)]
+            team = LLMCoordinator(self.client, rounds=1, profile=profile)
+            result = team.evaluate(demo_snapshot())
+            self.assertFalse(team.failed)
+            self.assertEqual(result.signal, expected)
+            self.assertEqual(bool(team.block), expected == Signal.HOLD)
+
     def test_research(self):
         turn = dict(argument="A", evidence=["B"], invalidation="C")
         risk = dict(severity="high", rationale="Риск", checks=["Проверка"])

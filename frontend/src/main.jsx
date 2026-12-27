@@ -18,7 +18,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
-import Workspace, { AdminPage, Log } from "./app/Workspace";
+import Workspace, { AdminPage, Log, agents, profiles } from "./app/Workspace";
 
 import "./style.css";
 import "./styles/investor.css";
@@ -188,6 +188,19 @@ function Report({ d }) {
           <Check size={15} /> Анализ завершён
         </div>
       </section>
+      {d.execution?.profile && <p>Профиль риска · {profiles[d.execution.profile]}
+        {d.execution.risk_block && <> · {d.execution.proposed} → HOLD. {d.execution.risk_block}</>}
+        {d.risk?.severity === "high" && d.signal !== "HOLD" && <strong> · Высокий риск сохраняется</strong>}
+      </p>}
+      {d.execution?.research?.length > 0 && <details open>
+        <summary>Дополнительные проверки · {d.execution.research.length}</summary>
+        {d.execution.research.map((r, i) => <div key={i} className="entry">
+          <b>{r.round ? "После раунда " + r.round : "До анализа"} · {agents[r.agent]}</b>
+          <p>{r.question}</p>
+          {r.after && <p>{r.before || "Нет оценки"} → {r.after} · {r.rationale}</p>}
+          <small>{r.source}</small>
+        </div>)}
+      </details>}
       <Consensus opinions={d.opinions} />
       {Number.isFinite(d.execution?.scenario?.target) && (
         <section className="panel trace">

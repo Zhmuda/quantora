@@ -21,7 +21,12 @@ import {
   Layers,
 } from "lucide-react";
 
-const agents = {
+export const profiles = {
+  conservative: "Консервативный",
+  balanced: "Средний",
+  aggressive: "Агрессивный",
+};
+export const agents = {
   macro: "Макроаналитик · при наличии данных",
   technical: "Технический аналитик",
   news: "Новости",
@@ -136,6 +141,8 @@ function Journal({ show, fail }) {
   return (
     <>
       <h3>История прогнозов</h3>
+      <p>Высокий риск · {data.forecasts.filter(f => f.risk === "high").length} из {data.forecasts.filter(f => f.risk).length} с оценкой риска.
+        {" "}Фильтр изменил сигнал на HOLD · {data.forecasts.filter(f => f.risk_block).length} из {data.forecasts.filter(f => f.risk && f.risk_block != null).length} с записью решения фильтра.</p>
       <div className="metrics">
         <span>
           Прогнозов <b>{data.forecasts.length}</b>
@@ -188,7 +195,7 @@ function Journal({ show, fail }) {
                 .catch(fail)
             }
           >
-            {f.symbol} · {f.signal} <ArrowRight size={16} />
+            {f.symbol} · {f.signal}{f.risk_block ? " · сработал фильтр" : ""} <ArrowRight size={16} />
           </button>
           <span>
             {f.created} · {f.horizon} дн. · цена {f.price}
@@ -259,6 +266,7 @@ function Setup({
     [source, note] = useState(""),
     [prod, production] = useState(false),
     [loading, wait] = useState(false);
+  const [profile, setProfile] = useState("balanced");
   const [research, display] = useState(null);
   const contract = /PERPA$/i.test(values.symbol || "");
   const scan = candidate?.symbol === values.symbol && rounds ? candidate?.scan : null;
@@ -381,6 +389,7 @@ function Setup({
         horizon,
         rounds,
         models,
+        profile,
         contract: values.symbol,
         news_ids: research?.news.length
           ? research.news
@@ -412,7 +421,7 @@ function Setup({
         ]),
       ),
     };
-    launch({ horizon, rounds, models, snapshot, use_history: useHistory, compare_scan:compare && scan && snapshot.price != null ? scan : null });
+    launch({ horizon, rounds, models, snapshot, profile, adaptive: rounds >= 2, production: prod, use_history: useHistory, compare_scan:compare && scan && snapshot.price != null ? scan : null });
   }
   return (
     <form onSubmit={submit}>
@@ -431,16 +440,29 @@ function Setup({
           </label>
           <Horizon value={horizon} onChange={changeHorizon} />
           <label>
-            Сколько раз сравнить аргументы за и против
+            Глубина анализа
             <select value={rounds} onChange={(e) => choose(+e.target.value)}>
-              {[0, 1, 2, 3].map((n) => (
-                <option key={n} value={n}>
-                  {n || "Без дебатов и оценки риска"}
-                </option>
-              ))}
+              <option value={0}>Быстрый · без оценки риска</option>
+              <option value={1}>Короткий · 1 раунд</option>
+              <option value={2}>Стандартный · 2 раунда</option>
+              <option value={3}>Глубокий · 3 раунда</option>
             </select>
           </label>
+          {rounds > 0 && <label>
+            Профиль риска
+            <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+              {Object.entries(profiles).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+          </label>}
         </div>
+        {rounds > 0 && <p>{{
+          conservative: "При среднем или высоком риске итогом будет HOLD.",
+          balanced: "При высоком риске итогом будет HOLD.",
+          aggressive: "При высоком риске нужны надёжные данные, два подтверждения и оценка направления от 0,5.",
+        }[profile]}</p>}
+        {!contract && rounds >= 2 && <p>{rounds === 3
+          ? "Команда проверит дополнительные источники между раундами."
+          : "Если возникнут вопросы, команда проверит дополнительные источники."} Это может увеличить время анализа.</p>}
         {contract ? (
           <div className="neoBox">
             <h3>Неоактив · фьючерс СПБ Биржи</h3>
@@ -854,7 +876,7 @@ export default function Workspace({ show, page, go }) {
             <>
               <div className="milestone">
                 <span className="badge">Пройдено этапов · {done} из {job.total}</span>
-                <progress aria-label="Выполненные этапы анализа" max={job.total} value={done} />
+                {job.total > 0 && <progress aria-label="Выполненные этапы анализа" max={job.total} value={done} />}
               </div>
               <Log events={job.events} />
               <p>{job.message}</p>
