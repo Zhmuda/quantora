@@ -440,6 +440,8 @@ function Setup({
     <form onSubmit={submit}>
       <h3>Новый анализ</h3>
       <small>{config.user.login} · {config.user.plan.toUpperCase()}</small>
+      {config.user.quota && <p role="status">Осталось анализов сегодня{" "}
+        <b>{config.user.quota.remaining} / {config.user.quota.limit}</b>{" "}· Обновление в 00:00 МСК</p>}
       <fieldset disabled={busy || loading}>
         <div className="formgrid">
           <label>
@@ -649,7 +651,7 @@ function Setup({
           этому тикеру
         </label>
         <button
-          disabled={!config.ready || pending || (contract && !values.price)}
+          disabled={config.user.quota?.remaining === 0 || !config.ready || pending || (contract && !values.price)}
           className="primary"
         >
           <Play size={16} />
@@ -673,6 +675,24 @@ export default function Workspace({ show, page, go, config }) {
     [rounds, choose] = useState(2),
     [useHistory, remember] = useState(true);
   const [candidate, pick] = useState(null);
+  const [quota, setQuota] = useState(config.user.quota);
+  useEffect(() => {
+    if (page !== "setup" || !quota) return;
+    let stopped = false;
+    const refresh = () => api("config").then(fresh => {
+      if (stopped) return;
+      if (fresh.user.login !== config.user.login) location.reload();
+      else setQuota(fresh.user.quota);
+    }).catch(e => warn(e.message));
+    refresh();
+    window.addEventListener("focus", refresh);
+    const timer = setTimeout(refresh, Math.max(1000, Date.parse(quota.reset) - Date.now() + 1000));
+    return () => {
+      stopped = true;
+      window.removeEventListener("focus", refresh);
+      clearTimeout(timer);
+    };
+  }, [page, quota?.reset, config.user.login]);
   const [error, warn] = useState(""),
     [job, set] = useState(),
     [id, track] = useState(() => sessionStorage.getItem("trade.job")),
@@ -802,7 +822,7 @@ export default function Workspace({ show, page, go, config }) {
               remember,
             }}
             candidate={candidate}
-            config={config}
+            config={{...config, user: {...config.user, quota}}}
             launch={launch}
             busy={busy || !!id}
             fail={fail}

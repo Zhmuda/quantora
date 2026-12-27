@@ -27,5 +27,8 @@ with tempfile.TemporaryDirectory() as folder:
  with accounts.database() as db:
   db.execute("INSERT INTO accounts(login,salt,digest) VALUES(?,?,?)", ("fixture","test","test"))
   db.execute("INSERT INTO sessions(token,login,expires) VALUES(?,?,?)", ("fixture","fixture",2000000000))
+ accounts.consume("fixture",accounts.quota_day().isoformat())
+ accounts.consume("fixture",accounts.quota_day().isoformat())
+ assert accounts.quota("fixture")["remaining"] == 1
  accounts.subscribe(accounts.Subscription(login="fixture",plan="pro"))
  print("PostgreSQL migration and queries OK")

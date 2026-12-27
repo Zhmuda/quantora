@@ -362,7 +362,6 @@ function App() {
   if (!local && !config) return <main className="workspace">{failure || "Загрузка…"}</main>;
   const guest = config?.user.plan === "guest";
   function show(d) {
-    if (guest) api("config").then(configure).catch(() => {});
     back(["paper", "history", "company"].includes(page) ? page : "assets");
     go("report");
     set(d);
@@ -426,7 +425,7 @@ function App() {
           Для анализа откройте сайт через локальный сервер.
         </div>
       )}
-      {guest && page !== "report" && <Landing {...{api, show, openAuth}} user={config.user}/>}
+      {guest && page !== "report" && <Landing {...{show, openAuth}}/>}
       {guest && auth && <Account api={api} user={config.user} mode={auth} close={() => openAuth(null)}/>}
       {!local && !guest && page === "settings" &&
         <Account api={api} user={config.user} show={show}/>}

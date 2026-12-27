@@ -69,49 +69,44 @@ class WebTests(unittest.TestCase):
             self.client.post("/api/auth/logout")
             self.assertEqual(self.client.get("/api/history").status_code,401)
 
-    def test_guest_trial(self):
+    def test_demo_only(self):
         self.client.cookies.clear()
         self.client.headers.pop("x-admin-password")
-        self.assertEqual(self.client.get("/api/config").json()["user"]["trial_until"], 0)
-        def launch():
-            response = self.client.post("/api/trial", json={"symbol":"SBER"})
-            self.assertEqual(response.status_code, 202)
-            url = "/api/jobs/" + response.json()["id"]
-            for _ in range(100):
-                job = self.client.get(url).json()
-                if job["state"] != "running":
-                    return job
-                time.sleep(.01)
-            self.fail("Guest analysis timed out")
+        config = self.client.get("/api/config")
+        self.assertNotIn("set-cookie", config.headers)
+        self.assertEqual(config.json()["user"], {"plan":"guest","login":None})
+        self.assertEqual(self.client.post("/api/trial", json={"symbol":"SBER"}).status_code,404)
+        self.assertEqual(self.client.post("/api/jobs", json={"snapshot":{"symbol":"SBER"}}).status_code,401)
+        self.router.assert_not_called()
 
-        with patch.object(web, "investigate", side_effect=lambda snapshot,*args: (snapshot, "test")):
-            self.assertEqual(launch()["state"], "error")
-        with patch.object(web, "investigate", return_value=(replace(demo_snapshot(),symbol="SBER"),"test")):
-            self.assertEqual(launch()["state"], "done")
-        self.assertEqual(self.client.post("/api/trial", json={"symbol":"GAZP"}).status_code,429)
-        self.assertEqual(self.client.get("/api/history").status_code,401)
-        with ForecastMemory(self.path) as journal:
-            self.assertEqual(journal.summary()["forecasts"], [])
-        response = self.client.post("/api/auth/register", json={"login":"trial_user","password":"trial password"})
-        self.assertIn("Max-Age=7776000", response.headers["set-cookie"])
-        self.client.post("/api/auth/logout")
-        self.assertEqual(self.client.post("/api/trial", json={"symbol":"SBER"}).status_code,429)
-        until = self.client.get("/api/config").json()["user"]["trial_until"]
-        self.assertAlmostEqual(until-time.time(), 14*86400, delta=10)
-        with patch("investment_analyst.services.accounts.time.time", return_value=until):
-            self.assertEqual(self.client.get("/api/config").json()["user"]["trial_until"],0)
-
-    def test_guest_network(self):
+    def test_daily_limit(self):
+        from datetime import date
         self.client.cookies.clear()
-        with patch.dict(os.environ, QUANTORA_HTTPS="1"):
-            from starlette.requests import Request
-            def keys(ip, browser):
-                return web.accounts.guest_keys(Request({"type":"http","headers":[
-                    (b"x-real-ip",ip), (b"cookie",b"__Host-quantora_guest="+browser)]}))
-            web.accounts.consume_trial(keys(b"192.0.2.1",b"one"))
-            self.assertTrue(web.accounts.trial_until(keys(b"192.0.2.1",b"two")))
-            self.assertTrue(web.accounts.trial_until(keys(b"192.0.2.2",b"one")))
-            self.assertFalse(web.accounts.trial_until(keys(b"192.0.2.2",b"two")))
+        self.client.headers.pop("x-admin-password")
+        alice = {"login":"quota_alice","password":"test password"}
+        def remaining():
+            return self.client.get("/api/config").json()["user"]["quota"]["remaining"]
+        with patch.object(web.accounts,"quota_day",return_value=date(2026,12,31)) as day:
+            response = self.client.post("/api/auth/register",json=alice)
+            self.assertIn("Max-Age=7776000",response.headers["set-cookie"])
+            self.run_job(snapshot={"symbol":"TEST"})
+            self.assertEqual(remaining(),3)
+            with patch.object(web.OpenRouterClient,"complete_json",side_effect=RuntimeError("OpenRouter HTTP 401")):
+                self.assertEqual(self.run_job()["state"],"error")
+            self.assertEqual(remaining(),3)
+            for n in (2,1,0):
+                self.assertEqual(self.run_job(snapshot={"symbol":"TEST","pe":12})["state"],"done")
+                self.assertEqual(remaining(),n)
+            self.client.post("/api/auth/logout")
+            self.client.post("/api/auth/register",json=dict(alice,login="quota_bob"))
+            self.assertEqual(remaining(),3)
+            self.client.post("/api/auth/login",json=alice)
+            self.assertEqual(remaining(),0)
+            self.assertEqual(self.client.post("/api/jobs",json={"snapshot":{"symbol":"SBER"}}).status_code,429)
+            day.return_value = date(2027,1,1)
+            self.assertEqual(remaining(),3)
+            self.assertEqual(self.run_job()["state"],"done")
+            self.assertEqual(remaining(),2)
 
     def test_accounts(self):
         self.client.cookies.clear()

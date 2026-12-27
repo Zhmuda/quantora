@@ -6,6 +6,7 @@ import time
 from collections import deque
 from pathlib import Path
 from ipaddress import ip_address
+from datetime import datetime, timedelta, timezone
 from threading import Lock, BoundedSemaphore
 from typing import Literal
 
@@ -17,7 +18,7 @@ from investment_analyst.persistence import storage
 router = APIRouter(prefix="/api/auth")
 PATH = Path(".local/forecasts.sqlite3")
 TTL = 90 * 86400
-TRIAL_INTERVAL = 14 * 86400
+FREE_LIMIT = 3
 attempts = deque()
 lock = Lock()
 slots = BoundedSemaphore(2)
@@ -57,34 +58,28 @@ def client_address(request):
         return ""
 
 
-def guest_keys(request, response=None):
-    name = cookie() + "_guest"
-    token = request.cookies.get(name)
-    if not token:
-        if response is None:
-            raise HTTPException(403, "Включите cookie и обновите страницу")
-        token = secrets.token_urlsafe(32)
-    if response is not None:
-        response.set_cookie(name, token, max_age=TRIAL_INTERVAL * 2, httponly=True,
-                            secure=name.startswith("__Host-"), samesite="lax")
-    address = client_address(request)
-    browser = "guest:" + token_hash(token)
-    return (browser, "ip:" + token_hash(address)) if address else (browser, browser)
+def quota_day():
+    return datetime.now(timezone(timedelta(hours=3))).date()
 
 
-def trial_until(keys):
+def quota(login, day=None):
+    day = day or quota_day()
     with database() as db:
-        expiry = db.execute("SELECT MAX(expires) FROM guest_trials WHERE fingerprint IN (?,?)", keys).fetchone()[0]
-    return expiry if expiry and expiry > int(time.time()) else 0
+        row = db.execute("SELECT used FROM daily_analysis WHERE login=? AND day=?",
+                         (login, day.isoformat())).fetchone()
+    return {"remaining": FREE_LIMIT - (row[0] if row else 0), "limit": FREE_LIMIT,
+            "reset": (day + timedelta(days=1)).isoformat() + "T00:00:00+03:00"}
 
 
-def consume_trial(keys):
-    # The single worker keeps the job running until this transaction commits.
-    now = int(time.time())
+def consume(login, day):
     with database() as db:
-        db.execute("DELETE FROM guest_trials WHERE expires<=?", (now,))
-        for key in set(keys):
-            db.execute("INSERT INTO guest_trials(fingerprint,expires) VALUES(?,?)", (key, now + TRIAL_INTERVAL))
+        changed = db.execute("""INSERT INTO daily_analysis(login,day,used) VALUES(?,?,1)
+            ON CONFLICT(login) DO UPDATE SET day=excluded.day,
+            used=CASE WHEN daily_analysis.day=excluded.day THEN daily_analysis.used+1 ELSE 1 END
+            WHERE daily_analysis.day<>excluded.day OR daily_analysis.used<?""",
+            (login, day, FREE_LIMIT))
+        if not changed.rowcount:
+            raise ValueError("Дневной лимит исчерпан")
 
 
 def current(request):
