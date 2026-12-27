@@ -99,13 +99,35 @@ def tick(web):
     sync(web,cfg["symbols"],True)
 
 
+def refresh_issuer(due):
+    if Path(".local/deploying").exists():
+        return
+    cfg = settings()
+    symbols = [s for s in cfg["symbols"] if not neo(s)] if cfg["enabled"] else []
+    for removed in due.keys() - set(symbols):
+        del due[removed]
+    now = feed.now()
+    for symbol in symbols:
+        if symbol in due and due[symbol] > now:
+            continue
+        due[symbol] = now + timedelta(hours=1)
+        try:
+            result = research.report(symbol)
+            due[symbol] = datetime.fromisoformat(result["report"]["checked"]) + timedelta(hours=6)
+        except research.ERRORS as exc:
+            feed.log("job", "МСФО " + symbol, False, detail=type(exc).__name__)
+        break
+
+
 async def monitor(web):
+    due = {}
     while True:
         try:
             await asyncio.to_thread(tick,web)
             await asyncio.to_thread(research_tick,web)
             from investment_analyst.analysis import discovery
             await asyncio.to_thread(discovery.tick,web)
+            await asyncio.to_thread(refresh_issuer, due)
         except Exception:
             web.paper.logger.warning("Не удалось обновить архив")
         await asyncio.sleep(60)

@@ -1,12 +1,13 @@
 /** @jsx ui */
 import { ui } from "../../i18n.js";
-import React from "react";
+import React, { useState } from "react";
+import { Grid } from "../news/DataDesk";
 
 export function context(d) {
   const r = d?.report;
   if (!r) return "";
   return [
-    "SMART-LAB · МСФО · " + d.report_url + " · получено " + d.fetched,
+    "SMART-LAB · МСФО · " + d.report_url + " · получено " + (r.checked || d.fetched),
     "Год " +
       r.year +
       " к " +
@@ -39,7 +40,46 @@ export function headline(n) {
     (n.source || "SMART-LAB") + " · " + n.date + " · " + n.title + " · " + n.url
   );
 }
-export function Research({ data, values, edit }) {
+function AnnualReports({ api, symbol, bank }) {
+  const [history, setHistory] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  async function load() {
+    setLoading(true);
+    setError(false);
+    try {
+      setHistory(await api("issuers/" + encodeURIComponent(symbol)));
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }
+  if (!history) return (
+    <>
+      <button type="button" disabled={loading} onClick={load}>Показать историю МСФО</button>
+      {error && <p role="alert">Не удалось загрузить историю</p>}
+    </>
+  );
+  const latest = history.reports.filter((row, i, all) => row.year !== all[i - 1]?.year);
+  return (
+    <details open>
+      <summary>{history.name} · <span>Годовые показатели</span></summary>
+      <small>Денежные суммы в миллиардах единиц валюты отчёта</small>
+      <Grid
+        rows={latest.map(({ year, metrics }) => ({ year: String(year), ...metrics }))}
+        cols={{
+          year: "Год", currency: "Валюта",
+          ...(bank ? { net_operating_income: "Чистый операционный доход", capital: "Капитал" }
+            : { revenue: "Выручка", ebitda: "EBITDA", net_debt: "Чистый долг", fcf: "FCF" }),
+          net_income: "Чистая прибыль", roe: "ROE, %", p_e: "P/E",
+        }}
+      />
+    </details>
+  );
+}
+
+export function Research({ api, data, values, edit }) {
   if (!data) return null;
   const r = data.report;
   const lines = (values.news_items || "").split("\n");
@@ -76,7 +116,13 @@ export function Research({ data, values, edit }) {
               </b>
             </span>
           </div>
-          <p>{context(data).split(data.fetched + ". ")[1]}</p>
+          <p>{context(data).split((r.checked || data.fetched) + ". ")[1]}</p>
+          {r.checked && (
+            <>
+              <small>МСФО получено · {new Date(r.checked).toLocaleString(document.documentElement.lang)}</small>
+              <AnnualReports key={data.symbol + r.checked} api={api} symbol={data.symbol} bank={r.bank} />
+            </>
+          )}
           <div className="line">
             <a href={data.report_url} target="_blank" rel="noreferrer">
               Таблица МСФО ↗

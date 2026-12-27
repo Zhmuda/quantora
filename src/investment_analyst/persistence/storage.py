@@ -16,6 +16,16 @@ CREATE TABLE IF NOT EXISTS daily_analysis (
     login TEXT PRIMARY KEY REFERENCES accounts(login), day TEXT NOT NULL, used INTEGER NOT NULL);
 """
 
+ISSUERS = """
+CREATE TABLE IF NOT EXISTS issuers(
+    symbol TEXT PRIMARY KEY, name TEXT NOT NULL, source TEXT NOT NULL,
+    checked TEXT NOT NULL, snapshot TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS annual_reports(
+    symbol TEXT REFERENCES issuers(symbol), year INTEGER NOT NULL,
+    revision INTEGER NOT NULL, observed TEXT NOT NULL, payload TEXT NOT NULL,
+    PRIMARY KEY(symbol, year, revision));
+"""
+
 POSTGRES = os.getenv("QUANTORA_POSTGRES") == "1"
 SCHEMA = {
     "events": """
@@ -100,6 +110,8 @@ def connect(path, group):
     db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA[group])
+    if group == "events":
+        db.executescript(ISSUERS)
     if group == "forecasts":
         db.executescript(ACCOUNTS)
         if not any(row[1] == "owner" for row in db.execute("PRAGMA table_info(forecasts)")):
@@ -123,6 +135,7 @@ def initialize():
     with psycopg.connect() as db:
         db.execute("SELECT pg_advisory_xact_lock(734112)")
         db.execute("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)")
+        db.execute(ISSUERS)
         db.execute(ACCOUNTS)
         db.execute(SCHEMA["forecasts"].replace("id INTEGER PRIMARY KEY", "id SERIAL PRIMARY KEY")
                    .replace(" REAL", " DOUBLE PRECISION"))

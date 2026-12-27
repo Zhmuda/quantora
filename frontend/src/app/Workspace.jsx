@@ -499,7 +499,7 @@ function Setup({
             <button className="secondary" type="button" onClick={collect}>
               {loading ? "Загрузка…" : "Собрать новости"}
             </button>
-            <Research data={research} values={values} edit={edit} />
+            <Research api={api} data={research} values={values} edit={edit} />
             <p>
               {research?.news.length
                 ? values.news_items
@@ -526,7 +526,7 @@ function Setup({
               Загрузка заменит новости и финансовые показатели в форме.
               Котировки останутся без изменений.
             </p>
-            <Research data={research} values={values} edit={edit} />
+            <Research api={api} data={research} values={values} edit={edit} />
             {config.tinvest ? (
               <div className="line">
                 <select

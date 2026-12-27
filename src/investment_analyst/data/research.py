@@ -4,10 +4,12 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from statistics import median
+from http.client import HTTPException
 from urllib.request import urlopen
 
 from bs4 import BeautifulSoup
 from investment_analyst.services import feed
+from investment_analyst.persistence import issuers
 
 ROOT = "https://smart-lab.ru"
 MSK = timezone(timedelta(hours=3))
@@ -79,7 +81,14 @@ def sector_pe(page, symbol):
     return round(median(peers.values()), 3), len(peers)
 
 
-def financials(page, symbol):
+FIELDS = ("revenue", "net_operating_income", "net_income", "ebitda", "ocf", "fcf", "capex",
+          "debt", "net_debt", "cash", "net_assets", "bank_assets", "capital", "roe", "roa",
+          "p_e", "p_b", "p_bv", "ev_ebitda", "debt_ebitda", "net_margin", "ebitda_margin",
+          "eps", "dividend", "div_yield")
+ERRORS = (OSError, HTTPException, ValueError, AttributeError, IndexError, KeyError, StopIteration)
+
+
+def financials(page, symbol, annual=None):
     if not page.title or f"({symbol})" not in page.title.get_text().upper():
         raise ValueError("Ticker mismatch")
     header = page.select_one("tr.header_row")
@@ -89,14 +98,26 @@ def financials(page, symbol):
     rows = {r["field"]: [c.get_text(strip=True) for c in r.select("td")]
             for r in page.select("tr[field]")}
 
+    width = len(header.select("td"))
+
     def cell(field, period="LTM"):
         row = rows.get(field, [])
         idx = columns.get(str(period))
-        return row[idx] if idx is not None and len(row) == len(header.select("td")) else ""
+        return row[idx] if idx is not None and len(row) == width else ""
 
     def metric(field, period="LTM"):
         return number(cell(field, period))
 
+    def metrics(period):
+        return {key: value for key in FIELDS if (value := metric(key, period)) is not None}
+
+    if annual is not None:
+        for period in years:
+            data = metrics(period)
+            if data.keys() & {"net_income", "revenue", "net_operating_income"}:
+                annual[period] = dict(data, currency=cell("currency", period), date=cell("date", period))
+        if not annual:
+            raise ValueError("Missing annual data")
     bank = "net_operating_income" in rows and "revenue" not in rows
     income = "net_operating_income" if bank else "revenue"
     prev, current = metric(income, year-1), metric(income, year)
@@ -112,8 +133,30 @@ def financials(page, symbol):
         path = ""
     info = dict(year=year, bank=bank, annual_date=cell("date", year), ltm_date=cell("date"),
                 profit=metric("net_income"), currency=cell("currency"), income=current,
-                annual_currency=cell("currency", year), sector_path=path)
+                annual_currency=cell("currency", year), sector_path=path, ltm=metrics("LTM"))
     return {k:v for k,v in values.items() if v is not None}, info
+
+
+def report(symbol):
+    if not re.fullmatch(r"[A-Z0-9_-]{1,20}", symbol):
+        raise ValueError("Invalid ticker")
+    cached = issuers.cached(symbol)
+    if cached:
+        return cached
+    path = f"/q/{symbol}/f/y/MSFO/"
+    page = fetch(path)
+    annual = {}
+    values, info = financials(page, symbol, annual)
+    info["checked"] = feed.now().isoformat()
+    if info["sector_path"]:
+        try:
+            values["sector_pe"], info["peers"] = sector_pe(fetch(info["sector_path"]), symbol)
+        except ERRORS:
+            pass
+    result = dict(values=values, report=info)
+    name = page.title.get_text(strip=True).split("(")[0].strip()[:150] or symbol
+    issuers.save(symbol, name, ROOT + path, result, annual)
+    return result
 
 
 def collect(symbol):
@@ -122,28 +165,23 @@ def collect(symbol):
     now = datetime.now(MSK)
     news_path, report_path = f"/forum/news/{symbol}/", f"/q/{symbol}/f/y/MSFO/"
     warnings, news, values, info = [], [], {}, None
-    errors = (OSError, ValueError, AttributeError, IndexError, KeyError, StopIteration)
     with ThreadPoolExecutor(max_workers=2) as pool:
         news_future = pool.submit(fetch, news_path)
-        table = pool.submit(fetch, report_path)
+        table = pool.submit(report, symbol)
         try:
             news = headlines(news_future.result(), now)
-        except errors:
+        except ERRORS:
             pass
         if not news:
             warnings.append("Нет новых заголовков SMART-LAB.")
         try:
-            values, info = financials(table.result(), symbol)
-        except errors:
-            warnings.append("Не удалось прочитать МСФО. Проверьте тикер и заполните показатели вручную.")
+            result = table.result()
+            values, info = result["values"], result["report"]
+        except ERRORS:
+            warnings.append("Не удалось прочитать МСФО. Можно продолжить без отчётности.")
     if info:
-        if info["sector_path"]:
-            try:
-                values["sector_pe"], info["peers"] = sector_pe(fetch(info["sector_path"]), symbol)
-            except errors:
-                pass
         if "sector_pe" not in values:
-            warnings.append("Не получена медиана P/E сектора. Укажите её вручную.")
+            warnings.append("Не получена медиана P/E сектора. Поле можно оставить пустым.")
         if info["bank"]:
             warnings.append("Банк. Для анализа используем рост чистого операционного дохода. Долг к капиталу не требуется.")
     news,_=feed.merge(symbol,news,warnings)

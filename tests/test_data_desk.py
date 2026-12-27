@@ -15,7 +15,8 @@ from investment_analyst.services import diagnostics
 from investment_analyst.analysis import discovery
 from investment_analyst.services import feed
 from investment_analyst.analysis import intelligence
-from investment_analyst.data import tape
+from investment_analyst.data import tape, research
+from investment_analyst.services import events
 from investment_analyst import web
 from investment_analyst.data.market import Candle
 from investment_analyst.data.tinvest import TInvestMarketDataAdapter
@@ -32,6 +33,59 @@ class DataDesk(unittest.TestCase):
         self.api=TestClient(web.app,base_url="http://localhost",headers={"x-trade-ui":"1","x-admin-password":"secret"})
         self.addCleanup(self.api.close)
         web.failures.clear()
+
+    @patch.object(research, "fetch")
+    def test_annual_history_and_cache(self, fetch):
+        page = """<title>Сбер (SBER)</title><table>
+            <tr class="header_row"><td>2024</td><td>2025</td><td>LTM</td></tr>
+            <tr field="currency"><td>RUB</td><td>RUB</td><td>RUB</td></tr>
+            <tr field="net_operating_income"><td>100</td><td>110</td><td>113</td></tr>
+            <tr field="net_income"><td>0</td><td>10</td><td>13</td></tr>
+            <tr field="roe"><td>—</td><td>4,5%</td><td>5%</td></tr></table>"""
+        fetch.return_value = research.BeautifulSoup(page, "html.parser")
+        now = feed.now()
+        with patch.object(feed, "now", return_value=now) as clock:
+            first = research.report("SBER")
+            self.assertEqual(first["report"]["ltm"]["roe"], 5)
+            self.assertEqual(first["values"], {"operating_income_growth_pct": 10})
+            self.assertEqual(first, research.report("SBER"))
+            fetch.assert_called_once()
+            for i, profit in enumerate([10, 11, 12, 13], 1):
+                clock.return_value = now + timedelta(hours=6*i)
+                fetch.return_value = research.BeautifulSoup(
+                    page.replace(">10<", f">{profit}<"), "html.parser")
+                research.report("SBER")
+            self.assertEqual(fetch.call_count, 5)
+            clock.return_value += timedelta(hours=7)
+            fetch.side_effect = OSError()
+            with patch.object(feed, "merge", return_value=([], [])):
+                self.assertIsNone(research.collect("SBER")["report"])
+        self.api.headers.pop("x-admin-password")
+        self.assertEqual(self.api.get("/api/issuers/SBER").status_code, 401)
+        with patch.object(web.accounts, "PATH", self.path / "accounts.db"):
+            login = self.api.post("/api/auth/register", json={"login": "reader", "password": "fixture password"})
+            self.assertEqual(login.status_code, 200)
+            response = self.api.get("/api/issuers/sber")
+            self.assertEqual(self.api.get("/api/issuers/TEST").status_code, 404)
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["reports"]
+        self.assertEqual([r["revision"] for r in rows], [4, 3, 2, 1])
+        self.assertEqual([r["metrics"]["net_income"] for r in rows], [13, 12, 11, 0])
+        self.assertNotIn("roe", rows[-1]["metrics"])
+        self.assertEqual(rows[0]["metrics"]["roe"], 4.5)
+
+    @patch.object(research, "report", side_effect=OSError())
+    def test_background_reports(self, report):
+        due = {}
+        events.refresh_issuer(due)
+        report.assert_not_called()
+        feed.put("watch", dict(enabled=True, symbols=["XPERPA", "SBER", "GAZP"]))
+        events.refresh_issuer(due)
+        report.assert_called_once_with("SBER")
+        events.refresh_issuer(due)
+        events.refresh_issuer(due)
+        self.assertEqual(report.call_count, 2)
+        report.assert_called_with("GAZP")
 
     def test_disk_history_and_cache_cleanup(self):
         folder = self.path / "host"

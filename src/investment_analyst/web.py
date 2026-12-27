@@ -43,6 +43,7 @@ from investment_analyst.persistence.memory import ForecastMemory, today
 from investment_analyst.domain.models import MarketSnapshot
 from investment_analyst.ai.openrouter import OpenRouterClient, OpenRouterModels
 from investment_analyst.data.research import collect
+from investment_analyst.persistence import issuers
 from investment_analyst.analysis.backtest import backtest
 from investment_analyst.analysis.ideas import evaluate, liquid
 from investment_analyst.services import overview
@@ -265,6 +266,14 @@ def ideas(body: Watchlist):
     return sorted(rows, key=lambda r: ("score" not in r, -r.get("score", 0)))
 
 
+@app.get("/api/issuers/{symbol}")
+def issuer_history(symbol: str):
+    data = issuers.history(symbol.upper())
+    if data is None:
+        raise HTTPException(404, "Нет сохранённой отчётности")
+    return data
+
+
 @app.get("/api/research/{symbol}")
 def research(symbol: str):
     try:
@@ -458,7 +467,7 @@ def prepare(candidate, horizon, *, manual_run=False):
     fields["news_items"] = [f'{n["date"]} · {n.get("source","")} · {n["title"]} · {n["url"]}' for n in data["news"]]
     meta = data["report"]
     fields["financial_context"] = (
-        f'МСФО {data["report_url"]}, получено {data["fetched"]}. Рост за {meta["year"]} год к предыдущему. '
+        f'МСФО {data["report_url"]}, получено {meta.get("checked", data["fetched"])}. Рост за {meta["year"]} год к предыдущему. '
         f'P/E LTM, сектор — медиана положительных P/E без эмитента. Дата LTM {meta["ltm_date"]}. '
         f'Прибыль LTM, млрд {meta["currency"]}: {meta["profit"]}.')
     return checked_snapshot(Snapshot(**fields)), scenario

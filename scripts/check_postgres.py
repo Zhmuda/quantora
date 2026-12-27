@@ -18,6 +18,12 @@ with tempfile.TemporaryDirectory() as folder:
  with feed.database() as db:
   assert db.execute("INSERT INTO articles(symbol,title) VALUES(?,?) RETURNING id",('SBER','next')).fetchone()[0]==13
   anomalies.daily(db,'SBER',feed.now().isoformat())
+ from investment_analyst.persistence import issuers
+ snapshot = {"report": {"checked": feed.now().isoformat()}}
+ for profit in (100, 100, 110):
+  issuers.save("TEST", "Test", "fixture", snapshot, {2025: {"net_income": profit}})
+ assert issuers.cached("TEST") == snapshot
+ assert [r["revision"] for r in issuers.history("TEST")["reports"]] == [2, 1]
  diagnostics.maintain()
  assert any(t['name']=='articles' and t['size']>0 for t in diagnostics.summary()['tables'])
  manual.setup();assert manual.runs()==[]
