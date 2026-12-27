@@ -140,22 +140,6 @@ function Admin({ api, run }) {
           Выйти
         </button>
       </div>
-      <details>
-        <summary>Тариф пользователя</summary>
-        <form className="line" onSubmit={e => {
-          e.preventDefault();
-          const body = Object.fromEntries(new FormData(e.currentTarget));
-          run(async () => {
-            const result = await api("admin/subscription", body, password);
-            N(result.login + " · " + result.plan);
-          });
-        }}>
-          <label>Имя пользователя<input name="login" required /></label>
-          <label>Тариф<select name="plan"><option value="free">Free</option><option value="pro">Pro</option></select></label>
-          <button className="primary">Сохранить тариф</button>
-          <span role="status">{notice}</span>
-        </form>
-      </details>
       <button onClick={() => run(async () => {
         await api("admin/enter", {}, password);
         sessionStorage.removeItem("trade.job");

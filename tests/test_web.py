@@ -132,9 +132,9 @@ class WebTests(unittest.TestCase):
             plan = {"login":"alice","plan":"pro"}
             self.assertEqual(self.client.post("/api/admin/subscription", json=plan).status_code,401)
             self.assertEqual(self.client.post("/api/admin/subscription", json=plan,
-                             headers={"x-admin-password":"test"}).status_code,200)
-            self.assertIn("vendor/premium", self.client.get("/api/config").json()["choices"])
-            job = self.run_job(rounds=3, models=models)
+                             headers={"x-admin-password":"test"}).status_code,403)
+            self.assertNotIn("vendor/premium", self.client.get("/api/config").json()["choices"])
+            job = self.run_job(rounds=2)
             self.assertEqual(job["state"], "done")
             key = list(web.jobs)[-1]
             self.assertEqual(len(self.client.get("/api/history").json()["forecasts"]),1)
@@ -147,7 +147,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/history").json()["forecasts"],[])
             self.assertEqual(self.client.get("/api/history/1").status_code,404)
             self.assertEqual(self.client.get("/api/jobs/"+key).status_code,404)
-            self.assertEqual(self.client.post("/api/auth/login",json=alice).json()["plan"],"pro")
+            self.assertEqual(self.client.post("/api/auth/login",json=alice).json()["plan"],"free")
             self.assertEqual(self.client.get("/api/history/1").status_code,200)
 
     def test_default_and_fallback(self):

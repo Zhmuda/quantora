@@ -862,6 +862,8 @@ def enter_admin(request: Request, response: Response):
 
 @app.post("/api/admin/subscription")
 def subscription(request: Request, body: accounts.Subscription):
+    if body.plan == "pro":
+        raise HTTPException(403, "Pro пока недоступен")
     return accounts.subscribe(body)
 
 

@@ -96,7 +96,7 @@ def current(request):
             if row:
                 if row["login"] == "@admin":
                     return {"login": "@admin", "plan":"admin"}
-                return dict(row)
+                return {"login": row["login"], "plan": "free"}  # Pro is not available yet.
     return {"login": None, "plan": "guest"}
 
 
@@ -129,7 +129,7 @@ def authenticate(body: Credentials, request: Request, response: Response):
         elif not row or not secrets.compare_digest(row["digest"], digest):
             raise HTTPException(401, "Неверное имя или пароль")
         issue(db, login, request, response, TTL)
-    return {"login": login, "plan": "free" if register else row["plan"]}
+    return {"login": login, "plan": "free"}
 
 
 def operator(request, response):

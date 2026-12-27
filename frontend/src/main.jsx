@@ -21,11 +21,12 @@ import {
   CalendarDays,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
-import { Account } from "./app/Account";
+import { Account, Landing } from "./app/Account";
 import Workspace, { api, AdminPage, Log, agents, profiles } from "./app/Workspace";
 
 import "./style.css";
 import "./styles/investor.css";
+import "./styles/landing.css";
 
 const roles = {
   macro: [Activity, "Макроэкономика", "Индекс и внешние события"],
@@ -344,6 +345,7 @@ function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.setItem("kontur.theme", dark ? "dark" : "light");
   }, [dark]);
+  const [auth, openAuth] = useState(null);
   const [compact, fold] = useState(false);
   const local = location.protocol === "file:";
   const [page, go] = useState("assets");
@@ -370,7 +372,7 @@ function App() {
   }
   return (
     <>
-      <header className={local ? "" : compact ? "rail compact" : "rail"}>
+      <header className={guest ? "guestNav" : local ? "" : compact ? "rail compact" : "rail"}>
         <nav aria-label="Основные разделы">
           <button aria-label="Quantora" className="brand" onClick={() => go("assets")}>
             <img src={logo} width="34" height="34" alt="" />
@@ -401,6 +403,10 @@ function App() {
             </div>
           )}
           <div className="navActions">
+            {guest && <>
+              <button onClick={() => openAuth("login")}>Войти</button>
+              <button className="join" onClick={() => openAuth("register")}>Регистрация</button>
+            </>}
             {!local && !guest && <button className="theme" aria-label="Настройки" title="Настройки" onClick={() => go("settings")}><Settings size={19}/></button>}
             {!local && !guest && <button className="fold" aria-label={compact ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!compact} onClick={() => fold(!compact)}><PanelLeft size={19}/></button>}
             <button
@@ -420,7 +426,9 @@ function App() {
           Для анализа откройте сайт через локальный сервер.
         </div>
       )}
-      {!local && (guest || page === "settings") && page !== "report" &&
+      {guest && page !== "report" && <Landing {...{api, show, openAuth}} user={config.user}/>}
+      {guest && auth && <Account api={api} user={config.user} mode={auth} close={() => openAuth(null)}/>}
+      {!local && !guest && page === "settings" &&
         <Account api={api} user={config.user} show={show}/>}
       {!local && !guest && (
         <Workspace config={config} show={show} page={page} go={go} />
@@ -434,7 +442,7 @@ function App() {
                 {
                   {
                     company: "К карточке актива",
-                    assets: guest ? "Ко входу" : "К списку активов",
+                    assets: guest ? "На главную" : "К списку активов",
                     history: "К истории",
                     paper: "К экспериментам",
                     run: "К результатам запуска",
