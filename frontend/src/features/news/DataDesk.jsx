@@ -258,6 +258,10 @@ export function Health({ api, run, password, defaults }) {
   }, []);
   if (!data) return <button onClick={() => run(load)}>Обновить</button>;
   const c = data.counts;
+  const r = data.resources;
+  const usd = (value) => value == null ? "—" : value.toLocaleString(
+    document.documentElement.lang, { maximumSignificantDigits: 10 }
+  ) + " USD";
   return (
     <>
       <div className="line">
@@ -343,12 +347,24 @@ export function Health({ api, run, password, defaults }) {
         Расходы и лимит OpenRouter
       </button>
       {quota && (
-        <p>
-          Расходы за день · {show(quota.usage_daily)} USD · всего{" "}
-          {show(quota.usage)} USD · лимит ключа {show(quota.limit)} · остаток{" "}
-          {show(quota.limit_remaining)}. Прочерк означает, что значение не
-          задано.
-        </p>
+        <>
+          <Grid
+            rows={[
+              { label: "Сегодня", value: usd(quota.usage_daily) },
+              { label: "За неделю", value: usd(quota.usage_weekly) },
+              { label: "За месяц", value: usd(quota.usage_monthly) },
+              { label: "За всё время", value: usd(quota.usage) },
+              { label: "Лимит расходов ключа", value: usd(quota.limit) },
+              { label: "Осталось по лимиту", value: usd(quota.limit_remaining) },
+            ]}
+            cols={{ label: "Расходы OpenRouter", value: "Сумма" }}
+          />
+          <p>Лимит относится только к этому API-ключу. Баланс аккаунта учитывается отдельно.</p>
+          {quota.limit != null && (
+            <p>{quota.limit_reset == null ? "Без автоматического сброса" :
+              ({ daily: "Сброс каждый день", weekly: "Сброс каждую неделю", monthly: "Сброс каждый месяц" })[quota.limit_reset] || "—"}</p>
+          )}
+        </>
       )}
       <h3>Лаборатория по расписанию</h3>
       <p>
@@ -381,6 +397,25 @@ export function Health({ api, run, password, defaults }) {
           ? "Выключить ежедневную проверку"
           : "Включить ежедневную проверку"}
       </button>
+      <h3>Ресурсы сервера</h3>
+      {r && (
+        <>
+          <p>Свободно на диске · {show(r.free / 2 ** 30)} / {show(r.total / 2 ** 30)} ГиБ</p>
+          {r.available != null && r.ram != null && (
+            <p>Доступно ОЗУ · {show(r.available / 2 ** 20)} / {show(r.ram / 2 ** 20)} МиБ</p>
+          )}
+          {r.free < 2 ** 31 && <strong role="alert">На диске осталось меньше 2 ГиБ</strong>}
+          {r.days == null
+            ? <p>Для прогноза нужны замеры за неделю и рост занятого места.</p>
+            : <p>Дней до заполнения при текущем темпе · {r.days}</p>}
+        </>
+      )}
+      {data.tables?.length > 0 && (
+        <Grid
+          rows={data.tables.map((t) => ({ ...t, size: t.size / 1048576 }))}
+          cols={{ name: "Таблица PostgreSQL с индексами", size: "МиБ" }}
+        />
+      )}
       <h3>Локальные базы</h3>
       <Grid
         rows={data.files.map((f) => ({ ...f, size: f.size / 1048576 }))}

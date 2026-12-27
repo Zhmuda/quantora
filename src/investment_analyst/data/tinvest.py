@@ -66,7 +66,7 @@ class TInvestMarketDataAdapter:
             pass
         data = load()
         self.cache.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(mode="w", dir=self.cache, delete=False) as tmp:
+        with NamedTemporaryFile(mode="w", dir=self.cache, prefix="quantora-", suffix=".tmp", delete=False) as tmp:
             json.dump(data, tmp)
         Path(tmp.name).replace(path)
         return data

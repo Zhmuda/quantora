@@ -33,6 +33,45 @@ class DataDesk(unittest.TestCase):
         self.addCleanup(self.api.close)
         web.failures.clear()
 
+    def test_disk_history_and_cache_cleanup(self):
+        folder = self.path / "host"
+        folder.mkdir()
+        old = folder / "quantora-old.tmp"
+        fresh = folder / "quantora-new.tmp"
+        other = folder / "other.tmp"
+        for path in (old, fresh, other):
+            path.touch()
+        for path in (old, other):
+            os.utime(path, (1, 1))
+        today = feed.now().date().toordinal()
+        feed.put("disk_history", [[today-31, 900], [today-7, 800]])
+        with patch.object(diagnostics, "Path", return_value=self.path), \
+             patch.object(diagnostics, "disk_usage", return_value=Mock(total=1000, free=700)):
+            diagnostics.maintain()
+            diagnostics.maintain()
+            self.assertEqual(feed.get("disk_history"), [[today-7, 800], [today, 700]])
+        self.assertFalse(old.exists())
+        self.assertTrue(fresh.exists() and other.exists())
+        with patch.object(diagnostics, "disk_usage", return_value=Mock(total=1000, free=700)):
+            self.assertEqual(diagnostics.resources()["days"], 49)
+            for prior in ([today-6, 800], [today-7, 600], [today-7, 700]):
+                feed.put("disk_history", [prior, [today, 700]])
+                self.assertIsNone(diagnostics.resources()["days"])
+
+    @patch.dict(os.environ, OPENROUTER_API_KEY="test")
+    @patch.object(feed, "client")
+    def test_quota_only_exposes_spending(self, client):
+        response = client.return_value.__enter__.return_value.get.return_value
+        response.raise_for_status.return_value.json.return_value = {
+            "data": {"limit": 2, "limit_remaining": 2, "limit_reset": None,
+                     "usage_daily": 0, "usage_weekly": 0.00001, "label": "private"}
+        }
+        result = diagnostics.quota()
+        self.assertEqual(result["limit_remaining"], 2)
+        self.assertEqual(result["usage_weekly"], 0.00001)
+        self.assertIsNone(result["limit_reset"])
+        self.assertNotIn("label", result)
+
     def test_duplicates_and_conflict(self):
         stamp=feed.now()
         with patch.object(feed,"now",return_value=stamp):

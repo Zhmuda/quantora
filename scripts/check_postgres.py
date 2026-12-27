@@ -18,7 +18,8 @@ with tempfile.TemporaryDirectory() as folder:
  with feed.database() as db:
   assert db.execute("INSERT INTO articles(symbol,title) VALUES(?,?) RETURNING id",('SBER','next')).fetchone()[0]==13
   anomalies.daily(db,'SBER',feed.now().isoformat())
- diagnostics.summary()
+ diagnostics.maintain()
+ assert any(t['name']=='articles' and t['size']>0 for t in diagnostics.summary()['tables'])
  manual.setup();assert manual.runs()==[]
  paper.configure(True)
  with ForecastMemory() as m:

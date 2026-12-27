@@ -1,3 +1,9 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -12,6 +18,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - postgres_socket:/var/run/postgresql
       - ./postgres-init.sql:/docker-entrypoint-initdb.d/quantora.sql:ro
+    logging: *logging
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "test $$(head -1 /var/lib/postgresql/data/postmaster.pid) = 1 && pg_isready -U postgres -d quantora"]
@@ -41,6 +48,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    logging: *logging
     restart: unless-stopped
 volumes:
   postgres_data:

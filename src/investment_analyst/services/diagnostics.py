@@ -1,6 +1,8 @@
 """Local operational metrics. Store counts and error classes, never credentials or prompts."""
 
 import os
+import shutil
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -28,6 +30,44 @@ def probe(name):
         return sources.read(name)
 
     return len(feed.fetch_source(name, load))
+
+
+def disk_usage():
+    return shutil.disk_usage(".local" if Path(".local").is_dir() else ".")
+
+
+def maintain():
+    today = feed.now().date().toordinal()
+    history = feed.get("disk_history", [])
+    if history and history[-1][0] == today:
+        return
+    cutoff = time.time() - 86400
+    for tmp in Path(".cache/tinvest").glob("*/quantora-*.tmp"):
+        if tmp.is_file() and tmp.stat().st_mtime < cutoff:
+            tmp.unlink(missing_ok=True)
+    recent = [row for row in history if today - 30 <= row[0] < today]
+    feed.put("disk_history", recent + [[today, disk_usage().free]])
+
+
+def resources():
+    disk = disk_usage()
+    history = feed.get("disk_history", [])
+    days = None
+    if history:
+        elapsed = history[-1][0] - history[0][0]
+        loss = history[0][1] - history[-1][1]
+        if elapsed >= 7 and loss > 0:
+            days = disk.free * elapsed // loss
+    memory = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, _, value = line.partition(":")
+            if key in ("MemTotal", "MemAvailable"):
+                memory[key] = int(value.split()[0]) * 1024
+    except OSError:
+        pass
+    return dict(total=disk.total, free=disk.free, days=days,
+                ram=memory.get("MemTotal"), available=memory.get("MemAvailable"))
 
 
 def summary():
@@ -86,6 +126,10 @@ def summary():
             "SELECT coalesce(sum(amount),0) FROM activity WHERE kind='dedup' AND stamp>=?", (day,)
         ).fetchone()[0]
         size = db.execute("SELECT pg_database_size(current_database())").fetchone()[0] if feed.storage.POSTGRES else None
+        tables = [dict(row) for row in db.execute(
+            "SELECT relname AS name, pg_total_relation_size(relid) AS size "
+            "FROM pg_stat_user_tables WHERE schemaname=current_schema() ORDER BY 2 DESC"
+        )] if feed.storage.POSTGRES else []
     files = [dict(name="PostgreSQL", size=size)] if size else [
         dict(name=p.name, size=p.stat().st_size)
         for p in sorted(Path(".local").glob("*.sqlite3"))
@@ -97,6 +141,8 @@ def summary():
         logs=logs,
         counts=counts,
         files=files,
+        tables=tables,
+        resources=resources(),
         newsapi=bool(os.getenv("NEWSAPI_KEY")),
     )
 
@@ -111,4 +157,5 @@ def quota():
             .raise_for_status()
             .json()["data"]
         )
-        return {k: data.get(k) for k in ("usage", "usage_daily", "limit", "limit_remaining")}
+        return {k: data.get(k) for k in ("usage", "usage_daily", "usage_weekly", "usage_monthly",
+                                        "limit", "limit_remaining", "limit_reset")}

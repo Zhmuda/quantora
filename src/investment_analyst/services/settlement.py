@@ -2,6 +2,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
 
+from investment_analyst.services import diagnostics
 from investment_analyst.persistence.memory import ForecastMemory
 from investment_analyst.data.tinvest import TInvestMarketDataAdapter
 
@@ -36,6 +37,10 @@ async def monitor():
             await asyncio.to_thread(reconcile)
         except Exception:
             logger.warning("Журнал недоступен, проверка повторится через час")
+        try:
+            await asyncio.to_thread(diagnostics.maintain)
+        except Exception:
+            logger.exception("Не удалось выполнить обслуживание хранилища")
         await asyncio.sleep(3600)
 
 
