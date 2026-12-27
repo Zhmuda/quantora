@@ -1,6 +1,17 @@
 **
 !pyproject.toml
+!src/
+!src/investment_analyst/
+!src/investment_analyst/**/
+!src/investment_analyst/**/*.py
 !src/investment_analyst/*.py
 !src/investment_analyst/tinvest-root.pem
+!frontend/
+!frontend/dist/
 !frontend/package.json
 !frontend/package-lock.json
+
+!frontend/dist/index.html
+
+frontend/node_modules/
+**/__pycache__/

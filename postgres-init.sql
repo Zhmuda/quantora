@@ -1,0 +1,2 @@
+CREATE ROLE quantora LOGIN;
+GRANT USAGE, CREATE ON SCHEMA public TO quantora;

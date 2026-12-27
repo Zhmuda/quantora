@@ -7,15 +7,17 @@ from datetime import datetime,date
 from dataclasses import replace
 
 try:
-    from investment_analyst import feed,events,portfolios
+    from investment_analyst.services import feed
+    from investment_analyst.services import events
+    from investment_analyst.services import portfolios
 except ModuleNotFoundError as e:
     if e.name not in ("bs4","httpx"):
         raise
     raise unittest.SkipTest("web")
-from investment_analyst.market import Candle
+from investment_analyst.data.market import Candle
 from investment_analyst.demo import demo_snapshot
-from investment_analyst.llm import LLMCoordinator
-from investment_analyst.openrouter import OpenRouterModels
+from investment_analyst.ai.llm import LLMCoordinator
+from investment_analyst.ai.openrouter import OpenRouterModels
 
 
 class Integration(unittest.TestCase):
@@ -79,8 +81,8 @@ class Integration(unittest.TestCase):
 class DashboardTests(unittest.TestCase):
     def test_chart_includes_session_volume(self):
         from datetime import datetime
-        from investment_analyst import overview
-        from investment_analyst.market import Candle
+        from investment_analyst.services import overview
+        from investment_analyst.data.market import Candle
         bar = Candle(datetime(2026, 1, 12), 101, 12345, 105, 99, 100)
         with patch.object(overview, "TInvestMarketDataAdapter") as adapter:
             adapter.return_value.history.return_value = [bar]
@@ -89,7 +91,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_real_model_and_direction_only(self):
         import json
-        from investment_analyst import overview
+        from investment_analyst.services import overview
         memory = Mock()
         report = dict(horizon=7, signal="HOLD", opinions=[dict(agent="technical", signal="BUY")],
                       execution=dict(events=[
@@ -101,7 +103,9 @@ class DashboardTests(unittest.TestCase):
             dict(role="technical", model="actual", horizon=7, total=2, correct=1)])
 
     def test_experiment_totals(self):
-        from investment_analyst import overview, manual, paper
+        from investment_analyst.services import overview
+        from investment_analyst.services import manual
+        from investment_analyst.services import paper
         with TemporaryDirectory() as tmp, patch.object(paper, "PATH", Path(tmp)/"test.db"):
             manual.setup()
             self.assertIsNone(overview.experiments()["net"])
@@ -112,13 +116,13 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(overview.experiments(),dict(profit=100, count=2, net=.5))
 
     def test_checks_without_credentials(self):
-        from investment_analyst import overview
+        from investment_analyst.services import overview
         with patch.dict(os.environ, {}, clear=True):
             self.assertFalse(any(overview.connections().values()))
 
 class NeoNewsTests(unittest.TestCase):
     def test_explicit_selection(self):
-        from investment_analyst import neo
+        from investment_analyst.data import neo
         with patch.object(neo, "research", return_value={"news":[{"id":9}]}) as collect, patch.object(
             feed, "recent", return_value=[{"id":1},{"id":2}]
         ):

@@ -13,3 +13,7 @@ RUN chown node:node /app
 USER node
 RUN npm ci --no-audit --no-fund
 CMD ["node", "node_modules/vite/bin/vite.js", "--host", "0.0.0.0", "--port", "8000", "--strictPort"]
+
+FROM backend AS production
+COPY frontend/dist/ frontend/dist/
+CMD ["python", "-m", "uvicorn", "investment_analyst.web:app", "--host", "0.0.0.0", "--port", "8000", "--access-log"]

@@ -5,8 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from investment_analyst.market import rsi14
-from investment_analyst.tinvest import TInvestMarketDataAdapter
+from investment_analyst.data.market import rsi14
+from investment_analyst.data.tinvest import TInvestMarketDataAdapter
 
 
 class MarketTests(unittest.TestCase):
@@ -63,7 +63,7 @@ class MarketTests(unittest.TestCase):
 
 class ContractTests(unittest.TestCase):
     def test_contract_id_and_time(self):
-        from investment_analyst.tinvest import timestamp
+        from investment_analyst.data.tinvest import timestamp
         self.assertEqual(timestamp('2026-12-24T16:00:12.820084618Z').microsecond,820084)
         with TemporaryDirectory() as d, patch.dict(os.environ,T_INVEST_SANDBOX_TOKEN="test"):
             adapter=TInvestMarketDataAdapter(cache_dir=Path(d))

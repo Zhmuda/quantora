@@ -10,9 +10,15 @@ try:
 except (ImportError, RuntimeError):
     raise unittest.SkipTest("Установите web и test")
 
-from investment_analyst import anomalies, diagnostics, discovery, feed, intelligence, tape, web
-from investment_analyst.market import Candle
-from investment_analyst.tinvest import TInvestMarketDataAdapter
+from investment_analyst.analysis import anomalies
+from investment_analyst.services import diagnostics
+from investment_analyst.analysis import discovery
+from investment_analyst.services import feed
+from investment_analyst.analysis import intelligence
+from investment_analyst.data import tape
+from investment_analyst import web
+from investment_analyst.data.market import Candle
+from investment_analyst.data.tinvest import TInvestMarketDataAdapter
 
 
 class DataDesk(unittest.TestCase):

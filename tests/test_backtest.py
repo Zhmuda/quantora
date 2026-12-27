@@ -2,8 +2,8 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
-from investment_analyst.backtest import portfolio, signals, simulate, settle_bar
-from investment_analyst.market import Candle
+from investment_analyst.analysis.backtest import portfolio, signals, simulate, settle_bar
+from investment_analyst.data.market import Candle
 
 
 def bar(day, open=100, high=104, low=96, close=100):
@@ -50,7 +50,7 @@ class BacktestTests(unittest.TestCase):
     def test_only_past_bars_visible(self):
         bars = [bar(i) for i in range(210)]
         day = bars[203].time.date()
-        with patch("investment_analyst.backtest.evaluate", return_value={}) as evaluate:
+        with patch("investment_analyst.analysis.backtest.evaluate", return_value={}) as evaluate:
             signals({"TEST":bars}, day, day+timedelta(days=1))
             self.assertEqual(evaluate.call_count, 5)
             for call in evaluate.call_args_list:

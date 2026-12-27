@@ -1,0 +1,26 @@
+import os,sqlite3,tempfile
+from pathlib import Path
+from investment_analyst.persistence import storage
+with tempfile.TemporaryDirectory() as folder:
+ os.chdir(folder);Path('.local').mkdir()
+ for group,ddl in storage.SCHEMA.items():
+  with sqlite3.connect('.local/'+group+'.sqlite3') as db:db.executescript(ddl)
+ with sqlite3.connect('.local/events.sqlite3') as db:
+  db.execute("INSERT INTO settings VALUES ('fixture','1')")
+  db.execute("INSERT INTO articles(id,symbol,title,url,normalized) VALUES(12,'SBER','seed','seed','seed')")
+ storage.initialize()
+ storage.initialize()
+ from investment_analyst.services import feed,manual,diagnostics,paper
+ from investment_analyst.analysis import anomalies
+ from investment_analyst.persistence.memory import ForecastMemory
+ assert feed.get('fixture')==1
+ feed.put('fixture',2);assert feed.get('fixture')==2
+ with feed.database() as db:
+  assert db.execute("INSERT INTO articles(symbol,title) VALUES(?,?) RETURNING id",('SBER','next')).fetchone()[0]==13
+  anomalies.daily(db,'SBER',feed.now().isoformat())
+ diagnostics.summary()
+ manual.setup();assert manual.runs()==[]
+ paper.configure(True)
+ with ForecastMemory() as m:
+  m.track_record();m.pending();m.summary()
+ print("PostgreSQL migration and queries OK")

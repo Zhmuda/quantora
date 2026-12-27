@@ -22,19 +22,33 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import neo, anomalies, laboratory, sources
-from . import diagnostics, intelligence, discovery, tape
-from .tinvest import neo as is_neo
-from .env import load_openrouter_env, load_sandbox_env, load_news_env, _load
-from .llm import LLMCoordinator
-from .memory import ForecastMemory, today
-from .models import MarketSnapshot
-from .openrouter import OpenRouterClient, OpenRouterModels
-from .research import collect
-from .backtest import backtest
-from .ideas import evaluate, liquid
-from . import overview, paper, settlement, manual, feed, events, portfolios, quant
-from .tinvest import TInvestMarketDataAdapter, UnknownTicker
+from investment_analyst.persistence import storage
+from investment_analyst.data import neo
+from investment_analyst.analysis import anomalies
+from investment_analyst.analysis import laboratory
+from investment_analyst.data import sources
+from investment_analyst.services import diagnostics
+from investment_analyst.analysis import intelligence
+from investment_analyst.analysis import discovery
+from investment_analyst.data import tape
+from investment_analyst.data.tinvest import neo as is_neo
+from investment_analyst.env import load_openrouter_env, load_sandbox_env, load_news_env, _load
+from investment_analyst.ai.llm import LLMCoordinator
+from investment_analyst.persistence.memory import ForecastMemory, today
+from investment_analyst.domain.models import MarketSnapshot
+from investment_analyst.ai.openrouter import OpenRouterClient, OpenRouterModels
+from investment_analyst.data.research import collect
+from investment_analyst.analysis.backtest import backtest
+from investment_analyst.analysis.ideas import evaluate, liquid
+from investment_analyst.services import overview
+from investment_analyst.services import paper
+from investment_analyst.services import settlement
+from investment_analyst.services import manual
+from investment_analyst.services import feed
+from investment_analyst.services import events
+from investment_analyst.services import portfolios
+from investment_analyst.analysis import quant
+from investment_analyst.data.tinvest import TInvestMarketDataAdapter, UnknownTicker
 
 load_openrouter_env()
 load_sandbox_env()
@@ -44,6 +58,7 @@ _load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD"})
 
 @asynccontextmanager
 async def lifespan(app):
+    storage.initialize()
     manual.setup()
     manual.interrupted()
     async with settlement.lifespan(app):
@@ -72,6 +87,8 @@ jobs = {}
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
+    if request.method != "GET" and Path(".local/deploying").exists():
+        return JSONResponse({"detail": "Обновление сервера"}, status_code=503)
     if request.method != "GET" and request.headers.get("x-trade-ui") != "1":
         return JSONResponse({"detail": "Запрос отклонён"}, status_code=403)
     response = await call_next(request)
@@ -477,7 +494,7 @@ def paper_detail(day: date):
 def walkforward():
     path = Path("reports/walkforward.json")
     if not path.is_file():
-        raise HTTPException(404,"Сначала выполните python -m investment_analyst.walkforward")
+        raise HTTPException(404,"Сначала выполните python -m investment_analyst.analysis.walkforward")
     return FileResponse(path, media_type="application/json")
 
 
@@ -864,7 +881,7 @@ def universe():
         raise HTTPException(503, "Справочник акций недоступен")
     warning = ""
     try:
-        from .tinvest import quotation
+        from investment_analyst.data.tinvest import quotation
 
         rows.extend(
             dict(
@@ -996,7 +1013,7 @@ def autolab(request: Request, body: Schedule):
 
 @app.post("/api/tape/{symbol}/analyst")
 def smart_analyst(symbol:str):
-    from .llm import TEXT,record
+    from investment_analyst.ai.llm import TEXT,record
     valid_symbols([symbol])
     try:
         provider=TInvestMarketDataAdapter()
@@ -1021,7 +1038,7 @@ def smart_analyst(symbol:str):
 
 @app.post("/api/stories/{symbol}/review")
 def story_review(symbol:str):
-    from .llm import TEXT,record
+    from investment_analyst.ai.llm import TEXT,record
     data=stories(symbol)
     rows=[dict(id=r["id"],title=r["title"],time=r["release"],source=r["first"]) for r in data["groups"][:25]]
     if not rows:
@@ -1036,3 +1053,10 @@ def story_review(symbol:str):
             record(groups=TEXT,novelty=TEXT,conflicts=TEXT))
     except (ValueError,RuntimeError):
         raise HTTPException(503,"Не удалось получить разбор от OpenRouter")
+
+
+@app.get("/api/deployment-status")
+def deployment_status():
+    with lock:
+        busy = paper_running or any(j["state"] == "running" for j in jobs.values())
+    return dict(busy=busy)

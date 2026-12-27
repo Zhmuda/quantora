@@ -7,9 +7,9 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 
 from investment_analyst.demo import demo_snapshot
-from investment_analyst.llm import LLMCoordinator
-from investment_analyst.models import Signal
-from investment_analyst.openrouter import OpenRouterClient, OpenRouterModels
+from investment_analyst.ai.llm import LLMCoordinator
+from investment_analyst.domain.models import Signal
+from investment_analyst.ai.openrouter import OpenRouterClient, OpenRouterModels
 
 
 OP = dict(signal="BUY", confidence=0.8, rationale="Рост", evidence=["Факт"],
@@ -33,7 +33,7 @@ class LLMTests(unittest.TestCase):
         os.environ.pop("OPENROUTER_PROXY", None)
         self.client = OpenRouterClient("test", OpenRouterModels.automatic())
         self.team = LLMCoordinator(self.client)
-        mock = patch("investment_analyst.openrouter.urlopen")
+        mock = patch("investment_analyst.ai.openrouter.urlopen")
         self.http = mock.start()
         self.addCleanup(mock.stop)
 
@@ -111,7 +111,7 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(len(context(8)["debate"]), 4)
         self.assertEqual(context(9)["risk"], risk)
 
-    @patch("investment_analyst.openrouter.HTTPSConnection")
+    @patch("investment_analyst.ai.openrouter.HTTPSConnection")
     def test_proxy(self, connection):
         os.environ["OPENROUTER_PROXY"] = "user:pass@localhost:8123"
         client = OpenRouterClient("test")

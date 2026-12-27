@@ -3,9 +3,9 @@ from datetime import date, datetime, timedelta
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
-from investment_analyst import paper
-from investment_analyst.market import Candle
-from investment_analyst.walkforward import run_window
+from investment_analyst.services import paper
+from investment_analyst.data.market import Candle
+from investment_analyst.analysis.walkforward import run_window
 
 
 class PaperTests(unittest.TestCase):

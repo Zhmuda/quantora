@@ -1,4 +1,4 @@
-import { Consensus } from "./Insights";
+import { Consensus } from "./features/assets/Insights";
 import { Moon, Sun } from "lucide-react";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,7 +18,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
-import Workspace, { AdminPage, Log } from "./Workspace";
+import Workspace, { AdminPage, Log } from "./app/Workspace";
 
 import "./style.css";
 

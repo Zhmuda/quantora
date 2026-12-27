@@ -1,8 +1,8 @@
 import unittest
 
-from investment_analyst.agents import FundamentalAnalyst, NewsAnalyst, TechnicalAnalyst
-from investment_analyst.coordinator import Coordinator
-from investment_analyst.models import MarketSnapshot, Signal
+from investment_analyst.domain.agents import FundamentalAnalyst, NewsAnalyst, TechnicalAnalyst
+from investment_analyst.domain.coordinator import Coordinator
+from investment_analyst.domain.models import MarketSnapshot, Signal
 
 
 class CoordinatorTests(unittest.TestCase):

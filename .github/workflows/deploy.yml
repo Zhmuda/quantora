@@ -1,0 +1,92 @@
+name: Quantora
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: quantora
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install '.[web,test]'
+      - run: python -m unittest discover -s tests
+      - run: python scripts/check_postgres.py
+        env:
+          QUANTORA_POSTGRES: "1"
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: test
+          PGDATABASE: quantora
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund && npm run build
+        working-directory: frontend
+      - run: bash -n scripts/deploy.sh
+      - run: |
+          git archive HEAD -o /tmp/source.tar
+          tar --delete -f /tmp/source.tar frontend/dist/index.html
+          tar -rf /tmp/source.tar frontend/dist/index.html
+          gzip /tmp/source.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: /tmp/source.tar.gz
+          retention-days: 7
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: quantora-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Install SSH credentials
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts
+      - name: Deploy exact commit
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+          DEST: ${{ secrets.DEPLOY_PATH }}
+          SHA: ${{ github.sha }}
+        run: |
+          [[ "$DEST" == /opt/quantora ]]
+          [[ "$PORT" =~ ^[0-9]+$ ]]
+          [[ "$USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          target="$USER@$HOST"
+          ssh -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" "mkdir -p /opt/quantora/releases/$SHA"
+          scp -P "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes source.tar.gz "$target:/opt/quantora/releases/$SHA/source.tar.gz"
+          ssh -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes "$target" "cd /opt/quantora/releases/$SHA && tar -xzf source.tar.gz && bash scripts/deploy.sh $SHA"
+      - name: Remove credentials
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519

@@ -1,7 +1,7 @@
 import os
 import unittest
 
-from investment_analyst.openrouter import OpenRouterClient, OpenRouterModels
+from investment_analyst.ai.openrouter import OpenRouterClient, OpenRouterModels
 
 
 class OpenRouterTests(unittest.TestCase):

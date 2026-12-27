@@ -1,6 +1,6 @@
 """Core domain for the multi-agent investment analyst."""
 
-from .models import (
+from investment_analyst.domain.models import (
     AgentOpinion,
     Conflict,
     InvestmentConclusion,

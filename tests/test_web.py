@@ -12,7 +12,7 @@ except (ImportError, RuntimeError):
     raise unittest.SkipTest("Установите web и test")
 
 from investment_analyst import web
-from investment_analyst.memory import ForecastMemory
+from investment_analyst.persistence.memory import ForecastMemory
 from investment_analyst.demo import demo_snapshot
 
 
@@ -61,12 +61,13 @@ class WebTests(unittest.TestCase):
                 raise RuntimeError("OpenRouter HTTP 504")
             return answer(*args, **kwargs)
         self.router.side_effect = retry
-        with patch("investment_analyst.llm.time.sleep"):
+        with patch("investment_analyst.ai.llm.time.sleep"):
             job = self.run_job(models=dict(web.defaults, technical="liquid/lfm-3-1.7b:free"))
         self.assertEqual(job["state"], "done")
         self.assertEqual(job["total"], 10)
         self.assertEqual(len(job["events"]), 12)
         self.assertEqual(job["events"][0]["model"], "liquid/lfm-3-1.7b:free")
+        self.assertEqual(job["events"][2]["model"], job["events"][0]["model"])
         self.assertEqual(job["events"][3]["model"], "openrouter/free")
         self.assertTrue(self.path.exists())
 
@@ -128,7 +129,7 @@ class WebTests(unittest.TestCase):
         self.assertNotIn("debt_to_equity", fund)
 
     def test_sources(self):
-        from investment_analyst.research import financials, headlines, sector_pe, MSK
+        from investment_analyst.data.research import financials, headlines, sector_pe, MSK
         from datetime import datetime
         from bs4 import BeautifulSoup
         news = BeautifulSoup('<ul class="temp_headers"><li>31/12 <a href="/blog/1.php">Тест</a></li>'
@@ -173,8 +174,9 @@ class WebTests(unittest.TestCase):
     def test_manual_experiments_keep_pause(self):
         from dataclasses import replace
         from datetime import timedelta
-        from investment_analyst import manual, paper
-        from investment_analyst.market import Candle
+        from investment_analyst.services import manual
+        from investment_analyst.services import paper
+        from investment_analyst.data.market import Candle
         with patch.object(paper,"PATH",self.path.with_name("manual.db")):
             manual.setup()
             paper.configure(True)

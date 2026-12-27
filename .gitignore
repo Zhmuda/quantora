@@ -37,3 +37,6 @@ frontend/src/demo.json
 # Local planning and input files
 /NEXT[_]STEPS.txt
 /examples/
+
+# Local generated knowledge graph
+/graphify-out/

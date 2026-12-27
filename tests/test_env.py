@@ -22,7 +22,7 @@ class EnvTests(unittest.TestCase):
     @patch.dict(os.environ, {}, clear=True)
     def test_sandbox_isolation(self):
         from investment_analyst.env import load_sandbox_env
-        from investment_analyst.tinvest import TInvestMarketDataAdapter
+        from investment_analyst.data.tinvest import TInvestMarketDataAdapter
         with TemporaryDirectory() as folder:
             path = Path(folder) / ".env"
             path.write_text("T_INVEST_SANDBOX_TOKEN=sandbox\nTINVEST_TOKEN=ignored")

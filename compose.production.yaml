@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    # Only the backend shares this local socket. No TCP listener.
+    network_mode: none
+    environment:
+      POSTGRES_DB: quantora
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/quantora.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "test $$(head -1 /var/lib/postgresql/data/postmaster.pid) = 1 && pg_isready -U postgres -d quantora"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  backend:
+    image: quantora-release:${RELEASE_SHA:?}
+    build:
+      context: .
+      target: production
+    user: "1000:1000"
+    environment:
+      QUANTORA_POSTGRES: "1"
+      PGHOST: /var/run/postgresql
+      PGUSER: quantora
+      PGDATABASE: quantora
+    volumes:
+      - postgres_socket:/var/run/postgresql:ro
+      - /opt/quantora/.env:/app/.env:ro
+      - /opt/quantora/.local:/app/.local
+      - /opt/quantora/.cache:/app/.cache
+      - /opt/quantora/reports:/app/reports:ro
+    ports:
+      - "127.0.0.1:8010:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  postgres_data:
+    name: quantora_postgres_data
+  postgres_socket:
+    name: quantora_postgres_socket

@@ -4,12 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from investment_analyst.memory import ForecastMemory
-from investment_analyst.models import InvestmentConclusion, Signal
+from investment_analyst.persistence.memory import ForecastMemory
+from investment_analyst.domain.models import InvestmentConclusion, Signal
 
 
 class HistoryTests(unittest.TestCase):
-    @patch("investment_analyst.memory.today")
+    @patch("investment_analyst.persistence.memory.today")
     def test_evaluation(self, today):
         today.return_value = date(2026, 1, 1)
         with TemporaryDirectory() as directory:

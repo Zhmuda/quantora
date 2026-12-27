@@ -1,6 +1,6 @@
-from .agents import FundamentalAnalyst, NewsAnalyst, TechnicalAnalyst
-from .coordinator import Coordinator
-from .models import MarketSnapshot
+from investment_analyst.domain.agents import FundamentalAnalyst, NewsAnalyst, TechnicalAnalyst
+from investment_analyst.domain.coordinator import Coordinator
+from investment_analyst.domain.models import MarketSnapshot
 
 
 def demo_snapshot() -> MarketSnapshot:

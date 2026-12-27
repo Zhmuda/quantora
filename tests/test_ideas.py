@@ -6,12 +6,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from investment_analyst.demo import demo_snapshot
-from investment_analyst.ideas import classify
-from investment_analyst.market import MarketReport
-from investment_analyst.memory import ForecastMemory
-from investment_analyst.models import AgentOpinion, InvestmentConclusion, Signal
-from investment_analyst.settlement import reconcile
-from investment_analyst.tinvest import TInvestMarketDataAdapter
+from investment_analyst.analysis.ideas import classify
+from investment_analyst.data.market import MarketReport
+from investment_analyst.persistence.memory import ForecastMemory
+from investment_analyst.domain.models import AgentOpinion, InvestmentConclusion, Signal
+from investment_analyst.services.settlement import reconcile
+from investment_analyst.data.tinvest import TInvestMarketDataAdapter
 
 
 class IdeaTests(unittest.TestCase):
@@ -32,12 +32,12 @@ class IdeaTests(unittest.TestCase):
                  isComplete=i!=2, close={"units": i}) for i in (5,4,3,2,1)]}
         self.assertEqual(adapter.closing_price("TEST", "2025-02-02"), ("2025-02-04",4))
 
-    @patch("investment_analyst.memory.today")
-    @patch("investment_analyst.settlement.TInvestMarketDataAdapter")
+    @patch("investment_analyst.persistence.memory.today")
+    @patch("investment_analyst.services.settlement.TInvestMarketDataAdapter")
     def test_reconcile(self, provider, today):
         with TemporaryDirectory() as folder:
             path = Path(folder)/"journal.db"
-            with patch("investment_analyst.settlement.ForecastMemory", lambda: ForecastMemory(path)):
+            with patch("investment_analyst.services.settlement.ForecastMemory", lambda: ForecastMemory(path)):
                 today.return_value = date(2025,1,1)
                 with ForecastMemory(path) as db:
                     db.save(100, InvestmentConclusion("TEST",Signal.HOLD,0,0,"",(),(),(
@@ -57,8 +57,8 @@ class IdeaTests(unittest.TestCase):
                         "news":{"SELL":{"total":1,"errors":0}}})
 
     def test_risk_levels(self):
-        from investment_analyst.ideas import evaluate
-        from investment_analyst.market import Candle
+        from investment_analyst.analysis.ideas import evaluate
+        from investment_analyst.data.market import Candle
         now = datetime.now(timezone.utc)
         candles = tuple(Candle(now,100+i%2,10,102,99) for i in range(100))
         report = MarketReport(demo_snapshot(), now, now, 250, candles)

@@ -11,11 +11,16 @@ try:
 except (ImportError, RuntimeError):
     raise unittest.SkipTest("Установите web и test")
 
-from investment_analyst import anomalies, events, feed, laboratory, sources, web
+from investment_analyst.analysis import anomalies
+from investment_analyst.services import events
+from investment_analyst.services import feed
+from investment_analyst.analysis import laboratory
+from investment_analyst.data import sources
+from investment_analyst import web
 from investment_analyst.demo import demo_snapshot
-from investment_analyst.market import Candle
-from investment_analyst.llm import LLMCoordinator
-from investment_analyst.openrouter import OpenRouterClient
+from investment_analyst.data.market import Candle
+from investment_analyst.ai.llm import LLMCoordinator
+from investment_analyst.ai.openrouter import OpenRouterClient
 from test_web import answer
 
 

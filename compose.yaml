@@ -1,10 +1,38 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    # Only the backend shares this local socket. No TCP listener.
+    network_mode: none
+    environment:
+      POSTGRES_DB: quantora
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    command: ["postgres", "-c", "listen_addresses=", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - postgres_socket:/var/run/postgresql
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/quantora.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "test $$(head -1 /var/lib/postgresql/data/postmaster.pid) = 1 && pg_isready -U postgres -d quantora"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
   backend:
     build:
       context: .
       target: backend
     user: "1000:1000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      QUANTORA_POSTGRES: "1"
+      PGHOST: /var/run/postgresql
+      PGUSER: quantora
+      PGDATABASE: quantora
     volumes:
+      - postgres_socket:/var/run/postgresql:ro
       - ./src:/app/src:ro
       - ./.local:/app/.local
       - ./.cache:/app/.cache
@@ -29,3 +57,7 @@ services:
       - ./frontend/src:/app/src:ro
       - ./frontend/index.html:/app/index.html:ro
       - ./frontend/vite.config.js:/app/vite.config.js:ro
+
+volumes:
+  postgres_data:
+  postgres_socket:
