@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import React, { useState } from "react";
 import { Search, ArrowRight, MessagesSquare } from "lucide-react";
 
@@ -174,7 +176,7 @@ export default function Ideas({
                 <button
                   type="button"
                   className="primary"
-                  disabled={!config.ready || blocked}
+                  disabled={!config.ready || blocked || config.user.plan === "free"} title="Pro"
                   onClick={() =>
                     launch({
                       candidates: best.map(({ symbol, side }) => ({
@@ -221,7 +223,7 @@ export default function Ideas({
                     Цена {r.price} · RSI {r.rsi}
                     <br />
                     Месяц {r.change}% · за период {r.momentum}%<br />
-                    {new Date(r.quote_time).toLocaleString("ru-RU")}
+                    {new Date(r.quote_time).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"))}
                   </span>
                   {r.score != null && (
                     <span>

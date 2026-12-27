@@ -1107,3 +1107,13 @@ body:has(.candles.expanded){overflow:hidden}
 .priceCanvas .osc {cursor:default;margin-bottom:8px}
 .priceCanvas .osc text {fill:var(--muted)}
 .priceTools.frames{gap:4px}
+
+.workspace.account { max-width: 560px; margin-inline: auto; padding: clamp(14px, 4vw, 40px) }
+.account form, .account label { display:grid; gap: 8px; margin-block: 16px }
+.account form { gap: 12px }
+.account label { margin-block: 8px; font-weight: 650 }
+.account small { font-weight: 400; color: var(--muted) }
+.account input,.account select,.account button { min-height:44px; width:100%; min-width:0 }
+.account .primary { justify-content:center }
+
+button[hidden], details[hidden] { display:none !important }

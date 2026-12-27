@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../i18n.js";
 import Lab from "../features/lab/Lab";
 import Desk from "../features/news/Desk";
 import Assets from "../features/assets/Assets";
@@ -58,7 +60,7 @@ const states = {
   done: "Готово",
   error: "Ошибка",
 };
-async function api(path, body, password) {
+export async function api(path, body, password) {
   const r = await fetch(
     "/api/" + path,
     body || password !== undefined
@@ -72,6 +74,7 @@ async function api(path, body, password) {
   if (!r.headers.get("content-type")?.includes("application/json"))
     throw Error("Проверьте подключение к FastAPI");
   const data = await r.json();
+  if (r.status === 401 && password === undefined && !path.startsWith("auth/")) location.reload();
   if (!r.ok)
     throw Error(
       typeof data.detail === "string"
@@ -436,6 +439,7 @@ function Setup({
   return (
     <form onSubmit={submit}>
       <h3>Новый анализ</h3>
+      <small>{config.user.login} · {config.user.plan.toUpperCase()}</small>
       <fieldset disabled={busy || loading}>
         <div className="formgrid">
           <label>
@@ -455,7 +459,7 @@ function Setup({
               <option value={0}>Быстрый · без оценки риска</option>
               <option value={1}>Короткий · 1 раунд</option>
               <option value={2}>Стандартный · 2 раунда</option>
-              <option value={3}>Глубокий · 3 раунда</option>
+              <option value={3} disabled={config.user.plan === "free"}>Глубокий · 3 раунда · Pro</option>
             </select>
           </label>
           {rounds > 0 && <label>
@@ -616,7 +620,7 @@ function Setup({
               ))}
           </div>
           <p>
-            Только бесплатные модели. При сбое агент повторит запрос, затем
+            При сбое агент повторит запрос, затем
             попробует резервную модель. Выбор сохраняется в этом браузере.
           </p>
         </details>
@@ -631,7 +635,7 @@ function Setup({
           Горизонт в календарных днях — {horizon}. Сравниваем цену в момент
           анализа с закрытием на целевую дату или следующей доступной сессии.
         </p>
-        {scan && <label className="history-choice">
+        {scan && config.user.plan === "pro" && <label className="history-choice">
           <input type="checkbox" checked={compare} onChange={e=>setCompare(e.target.checked)}/>
           Сравнить варианты на одном прогнозе со снимком №{scan}. Ещё три запуска команды OpenRouter, включая аналитика аномалий. Результаты в лаборатории.
         </label>}
@@ -664,19 +668,18 @@ export function AdminPage() {
   );
 }
 
-export default function Workspace({ show, page, go }) {
+export default function Workspace({ show, page, go, config }) {
   const [horizon, changeHorizon] = useState(30),
     [rounds, choose] = useState(2),
     [useHistory, remember] = useState(true);
   const [candidate, pick] = useState(null);
-  const [config, configure] = useState(),
-    [error, warn] = useState(""),
+  const [error, warn] = useState(""),
     [job, set] = useState(),
     [id, track] = useState(() => sessionStorage.getItem("trade.job")),
     [busy, block] = useState(false);
   const fail = (e) => warn(e.message);
   useEffect(() => {
-    api("config").then(configure).catch(fail);
+
     if (id) go("run");
   }, []);
   useEffect(() => {
@@ -812,9 +815,8 @@ export default function Workspace({ show, page, go }) {
             {...{ horizon, changeHorizon, rounds, useHistory }}
             blocked={busy || !!id}
             launch={(body) => {
-              const models = JSON.parse(
-                localStorage.getItem("trade.models") || "null",
-              );
+              const saved = JSON.parse(localStorage.getItem("trade.models") || "null");
+              const models = Object.values(saved || {}).every(m => config.choices.includes(m)) ? saved : null;
               launch({ ...body, models: { ...config.defaults, ...models } });
             }}
             config={config}
@@ -833,10 +835,10 @@ export default function Workspace({ show, page, go }) {
         </div>
       )}
       {["desk", "strategies", "books"].includes(page) && (
-        <Desk api={api} tab={{ desk: 0, strategies: 1, books: 2 }[page]} />
+        <Desk operator={config.user.plan === "admin"} api={api} tab={{ desk: 0, strategies: 1, books: 2 }[page]} />
       )}
       {["anomalies", "lab"].includes(page) && (
-        <Lab key={page} api={api} page={page} pick={item => {pick(item);go("setup");}} />
+        <Lab operator={config.user.plan === "admin"} key={page} api={api} page={page} pick={item => {pick(item);go("setup");}} />
       )}
       {page === "paper" && <Paper config={config} api={api} show={show} />}
       {page === "history" && (

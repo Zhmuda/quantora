@@ -25,7 +25,7 @@ def reconcile():
                     prices[key] = provider.closing_price(*key)
                 if prices[key]:
                     day, price = prices[key]
-                    journal.settle(row["id"], price, observed=day)
+                    journal.settle(row["id"], price, observed=day, account=row["owner"])
             except Exception:
                 logger.warning("Не удалось проверить прогноз %s", row["id"])
 

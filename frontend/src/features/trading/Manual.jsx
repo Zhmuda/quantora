@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import React, { useState, useEffect } from "react";
 import { Play, Plus, X, Copy, ArrowRight } from "lucide-react";
 import { Horizon } from "./Ideas";
@@ -13,7 +15,7 @@ function draft() {
 }
 const active = (i) => ["queued", "scan", "debate"].includes(i.state);
 const price = (v) =>
-  Number(v.toPrecision(6)).toLocaleString("ru-RU", {
+  Number(v.toPrecision(6)).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), {
     maximumSignificantDigits: 6,
   });
 export default function Manual({ api, show, states, status, config }) {
@@ -277,7 +279,7 @@ export default function Manual({ api, show, states, status, config }) {
             </button>
           </div>
           <p>
-            {new Date(r.created).toLocaleString("ru-RU")} · {r.horizon} дн. ·
+            {new Date(r.created).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"))} · {r.horizon} дн. ·
             раундов {r.rounds} · обработано{" "}
             {r.items.filter((i) => !active(i)).length} из {r.items.length}
           </p>
@@ -296,7 +298,7 @@ export default function Manual({ api, show, states, status, config }) {
                   Цена {price(i.candidate.price)} · цель{" "}
                   {price(i.candidate.target)} · стоп {price(i.candidate.stop)} ·
                   котировка{" "}
-                  {new Date(i.candidate.quote_time).toLocaleString("ru-RU")}
+                  {new Date(i.candidate.quote_time).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"))}
                 </p>
               )}
               {i.message && <p>{status(i.message)}</p>}

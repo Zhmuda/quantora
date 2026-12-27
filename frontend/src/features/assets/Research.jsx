@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import React from "react";
 
 export function context(d) {

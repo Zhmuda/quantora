@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import React, { useState } from "react";
 import { Play } from "lucide-react";
 

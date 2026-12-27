@@ -25,6 +25,7 @@ services:
       target: production
     user: "1000:1000"
     environment:
+      QUANTORA_HTTPS: "1"
       QUANTORA_POSTGRES: "1"
       PGHOST: /var/run/postgresql
       PGUSER: quantora

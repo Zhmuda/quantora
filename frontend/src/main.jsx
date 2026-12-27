@@ -1,6 +1,8 @@
+/** @jsx ui */
+import { ui } from "./i18n.js";
 import logo from "./quantora.svg?inline";
 import { Consensus } from "./features/assets/Insights";
-import { Moon, Sun, Compass, Lightbulb, FlaskConical, PanelLeft } from "lucide-react";
+import { Moon, Sun, Compass, Lightbulb, FlaskConical, Settings, PanelLeft } from "lucide-react";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -19,7 +21,8 @@ import {
   CalendarDays,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
-import Workspace, { AdminPage, Log, agents, profiles } from "./app/Workspace";
+import { Account } from "./app/Account";
+import Workspace, { api, AdminPage, Log, agents, profiles } from "./app/Workspace";
 
 import "./style.css";
 import "./styles/investor.css";
@@ -322,8 +325,7 @@ function Report({ d }) {
             </h3>
             Сила сигнала от −1 до +1 показывает, в какую сторону склоняются
             аналитики. Ноль означает нейтральную оценку. Уверенность отражает
-            мнение модели и не гарантирует точность прогноза. Высокий риск
-            ограничивает решение до HOLD.
+            мнение модели и не гарантирует точность прогноза. Решение при высоком риске зависит от выбранного профиля.
           </section>
         </aside>
       </div>
@@ -348,7 +350,15 @@ function App() {
   const [origin, back] = useState("assets");
   const [data, set] = useState(null),
     [key, reset] = useState(0);
-  if (location.pathname === "/admin" || location.pathname === "/admin/") return <AdminPage />;
+  const admin = ["/admin", "/admin/"].includes(location.pathname);
+  const [config, configure] = useState();
+  const [failure, fail] = useState("");
+  React.useEffect(() => {
+    if (!local && !admin) api("config").then(configure).catch(e => fail(e.message));
+  }, []);
+  if (admin) return <AdminPage />;
+  if (!local && !config) return <main className="workspace">{failure || "Загрузка…"}</main>;
+  const guest = config?.user.plan === "guest";
   function show(d) {
     back(["paper", "history", "company"].includes(page) ? page : "assets");
     go("report");
@@ -365,7 +375,7 @@ function App() {
             <img src={logo} width="34" height="34" alt="" />
             <b>Quantora</b>
           </button>
-          {!local && (
+          {!local && !guest && (
             <div className="sections">
               {[
                 [
@@ -390,7 +400,8 @@ function App() {
             </div>
           )}
           <div className="navActions">
-            {!local && <button className="fold" aria-label={compact ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!compact} onClick={() => fold(!compact)}><PanelLeft size={19}/></button>}
+            {!local && !guest && <button className="theme" aria-label="Настройки" title="Настройки" onClick={() => go("settings")}><Settings size={19}/></button>}
+            {!local && !guest && <button className="fold" aria-label={compact ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!compact} onClick={() => fold(!compact)}><PanelLeft size={19}/></button>}
             <button
               className="theme"
               aria-label="Тёмная тема"
@@ -408,8 +419,10 @@ function App() {
           Для анализа откройте сайт через локальный сервер.
         </div>
       )}
-      {location.protocol !== "file:" && (
-        <Workspace show={show} page={page} go={go} />
+      {!local && (guest || page === "settings") && page !== "report" &&
+        <Account api={api} user={config.user} show={show}/>}
+      {!local && !guest && (
+        <Workspace config={config} show={show} page={page} go={go} />
       )}
       {data && page === "report" && (
         <div>
@@ -420,7 +433,7 @@ function App() {
                 {
                   {
                     company: "К карточке актива",
-                    assets: "К списку активов",
+                    assets: guest ? "Ко входу" : "К списку активов",
                     history: "К истории",
                     paper: "К экспериментам",
                     run: "К результатам запуска",

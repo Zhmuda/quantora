@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import { indicators } from "./indicators";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -13,7 +15,7 @@ import {
 const paint = { BUY: "#0aab8a", SELL: "#ed5264", HOLD: "#8065ea" };
 const tone = (b) => (b.close >= b.open ? paint.BUY : paint.SELL);
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
-const compact = new Intl.NumberFormat("ru-RU", {
+const compact = new Intl.NumberFormat((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), {
   notation: "compact",
   maximumFractionDigits: 1,
 });
@@ -245,7 +247,7 @@ export default function PriceChart({
   const price = (v) =>
     v == null
       ? "—"
-      : v.toLocaleString("ru-RU", { maximumFractionDigits: digits });
+      : v.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: digits });
   const w = Math.max(95, width - Math.max(78, price(top).length * 8 + 16)),
     h = wide
       ? Math.max(300, window.innerHeight - 265)

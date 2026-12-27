@@ -16,8 +16,8 @@ def ranking(memory):
     stats = {}
     for row in memory.db.execute(
         """SELECT price,final_price,report FROM forecasts
-           WHERE symbol!='DEMO' AND final_price IS NOT NULL AND observed<=?""",
-        (today().isoformat(),),
+           WHERE owner=? AND symbol!='DEMO' AND final_price IS NOT NULL AND observed<=?""",
+        (memory.owner, today().isoformat()),
     ):
         report = json.loads(row["report"])
         models = {e["role"]: e.get("model") for e in report.get("execution", {}).get("events", [])
@@ -37,16 +37,18 @@ def ranking(memory):
     return list(stats.values())
 
 
-def experiments():
+def experiments(include_manual=True):
     with paper.database() as db:
-        rows = db.execute("""SELECT outcome FROM trials WHERE state='closed'
-                            UNION ALL SELECT outcome FROM manual_items WHERE state='closed'""")
+        query = "SELECT outcome FROM trials WHERE state='closed'"
+        if include_manual:
+            query += " UNION ALL SELECT outcome FROM manual_items WHERE state='closed'"
+        rows = db.execute(query)
         returns = [json.loads(row["outcome"])["net"] for row in rows]
     return dict(count=len(returns), net=sum(returns)/len(returns) if returns else None,
                 profit=round(sum(returns)*100, 2) if returns else None)
 
 
-def chart(symbol, interval="DAY"):
+def chart(symbol, interval="DAY", include_manual=True):
     provider = TInvestMarketDataAdapter()
     end = today()
     span={"1_MIN":4,"5_MIN":8,"15_MIN":15,"HOUR":45,"4_HOUR":90,"DAY":365,"WEEK":730}[interval]
@@ -62,7 +64,8 @@ def chart(symbol, interval="DAY"):
         with paper.database() as db:
             sql=f"SELECT outcome FROM trials WHERE {field}=? AND outcome IS NOT NULL"
             rows=list(db.execute(sql,(symbol,)))
-            rows.extend(db.execute("SELECT outcome FROM manual_items WHERE symbol=? AND outcome IS NOT NULL",(symbol,)))
+            if include_manual:
+                rows.extend(db.execute("SELECT outcome FROM manual_items WHERE symbol=? AND outcome IS NOT NULL",(symbol,)))
             for row in rows:
                 trade=json.loads(row[0])
                 for key,field,label in [("opened","entry","Вход"),("closed","exit","Выход")]:

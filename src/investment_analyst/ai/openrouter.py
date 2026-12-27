@@ -41,7 +41,8 @@ class OpenRouterClient:
 
     endpoint = "https://openrouter.ai/api/v1/chat/completions"
 
-    def __init__(self, api_key: str | None = None, models: OpenRouterModels | None = None) -> None:
+    def __init__(self, api_key: str | None = None, models: OpenRouterModels | None = None, *, premium=None) -> None:
+        self.premium = premium
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
         if not self.api_key:
             raise ValueError("Set OPENROUTER_API_KEY in the environment")
@@ -77,10 +78,13 @@ class OpenRouterClient:
             connection.close()
 
     def complete(self, model: str, messages: list[dict[str, str]], *, temperature: float = 0.1, schema: dict | None = None) -> str:
-        if model != "openrouter/free" and not model.endswith(":free"):
+        paid = bool(self.premium and model == self.premium and not model.endswith(":free") and model != "openrouter/free")
+        if not paid and model != "openrouter/free" and not model.endswith(":free"):
             raise ValueError("Разрешены только бесплатные модели")
         params = {"model": model, "messages": messages, "temperature": temperature,
                   "provider": {"max_price": {"prompt": 0, "completion": 0, "request": 0}}}
+        if paid:
+            params["provider"] = {}
         if schema:
             params["provider"]["require_parameters"] = True
             params["response_format"] = {"type": "json_schema", "json_schema": {

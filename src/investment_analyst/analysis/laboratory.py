@@ -141,9 +141,9 @@ def audit(memory, provider=None):
     paired = defaultdict(list)
     incomplete = 0
     for r in memory.db.execute(
-        """SELECT * FROM forecasts WHERE symbol!='DEMO'
+        """SELECT * FROM forecasts WHERE owner=? AND symbol!='DEMO'
             AND final_price IS NOT NULL AND observed<=? ORDER BY observed DESC,id DESC""",
-        (today().isoformat(),),
+        (memory.owner, today().isoformat()),
     ):
         report = json.loads(r["report"])
         execution = report.get("execution", {})

@@ -23,4 +23,9 @@ with tempfile.TemporaryDirectory() as folder:
  paper.configure(True)
  with ForecastMemory() as m:
   m.track_record();m.pending();m.summary()
+ from investment_analyst.services import accounts
+ with accounts.database() as db:
+  db.execute("INSERT INTO accounts(login,salt,digest) VALUES(?,?,?)", ("fixture","test","test"))
+  db.execute("INSERT INTO sessions(token,login,expires) VALUES(?,?,?)", ("fixture","fixture",2000000000))
+ accounts.subscribe(accounts.Subscription(login="fixture",plan="pro"))
  print("PostgreSQL migration and queries OK")

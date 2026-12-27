@@ -1,5 +1,10 @@
-"""Single-user local UI. Run with one Uvicorn worker."""
+"""Quantora API. Run with one Uvicorn worker."""
 import json
+from contextvars import copy_context
+from fastapi import Depends, Response
+from fastapi.exceptions import RequestValidationError
+from investment_analyst.services import accounts
+from investment_analyst.persistence.memory import owner
 import secrets
 import time
 from urllib.parse import unquote
@@ -53,7 +58,7 @@ from investment_analyst.data.tinvest import TInvestMarketDataAdapter, UnknownTic
 load_openrouter_env()
 load_sandbox_env()
 load_news_env()
-_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD"})
+_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD", "QUANTORA_PRO_MODEL"})
 
 
 @asynccontextmanager
@@ -76,7 +81,42 @@ async def lifespan(app):
 
 
 paper_running = False
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+PUBLIC = {"/", "/admin", "/api/config", "/api/overview", "/api/deployment-status"}
+SHARED_WRITES = {"/api/paper", "/api/events/settings", "/api/events/sync", "/api/experiments",
+                 "/api/anomalies/scan", "/api/studies", "/api/events/gemini/{symbol}"}
+
+
+async def access(request: Request):
+    route = request.scope["route"].path
+    if route.startswith("/api/admin/") or route == "/api/anomalies/score":
+        authorize(request)
+        return
+    if route.startswith("/api/auth/"):
+        return
+    if route in PUBLIC - {"/api/config", "/api/overview"}:
+        return
+    user = await asyncio.to_thread(accounts.current, request)
+    request.state.user = user
+    owner.set("" if user["plan"] == "admin" else user["login"] or "")
+    if route in PUBLIC:
+        return
+    if user["plan"] == "guest":
+        raise HTTPException(401, "Войдите в аккаунт")
+    if route.startswith("/api/experiments") or (request.method == "POST" and route in SHARED_WRITES):
+        if user["plan"] != "admin":
+            raise HTTPException(403, "Только для администратора")
+
+
+app = FastAPI(dependencies=[Depends(access)], lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(accounts.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    return JSONResponse(status_code=422, content={"detail": [
+        {"loc": list(error["loc"]), "msg": "Проверьте поле"} for error in exc.errors()]})
+
+
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 defaults = asdict(OpenRouterModels.balanced())
 choices = list(dict.fromkeys([*defaults.values(), "openrouter/free", "liquid/lfm-3-1.7b:free",
@@ -89,7 +129,7 @@ jobs = {}
 async def local_only(request: Request, call_next):
     if request.method != "GET" and Path(".local/deploying").exists():
         return JSONResponse({"detail": "Обновление сервера"}, status_code=503)
-    if request.method != "GET" and request.headers.get("x-trade-ui") != "1":
+    if request.method != "GET" and (request.headers.get("x-trade-ui") != "1" or request.headers.get("sec-fetch-site") == "cross-site"):
         return JSONResponse({"detail": "Запрос отклонён"}, status_code=403)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
@@ -103,11 +143,21 @@ def index():
     return FileResponse(Path("frontend/dist/index.html"))
 
 
-@app.get("/api/config")
-def config():
-    return dict(defaults=defaults, choices=choices, tinvest=bool(os.getenv("T_INVEST_SANDBOX_TOKEN") or os.getenv("TINVEST_TOKEN")),
+def model_choices(user):
+    if user["plan"] not in ("pro", "admin"):
+        return list(dict.fromkeys([*defaults.values(), "openrouter/free"]))
+    return list(dict.fromkeys(choices + ([premium] if (premium := os.getenv("QUANTORA_PRO_MODEL")) else [])))
+
+
+def configuration(user):
+    return dict(user=user, defaults=defaults, choices=model_choices(user), tinvest=bool(os.getenv("T_INVEST_SANDBOX_TOKEN") or os.getenv("TINVEST_TOKEN")),
                 production=bool(os.getenv("TINVEST_TOKEN")),
                 ready=bool(os.getenv("OPENROUTER_API_KEY")))
+
+
+@app.get("/api/config")
+def config(request: Request):
+    return configuration(request.state.user)
 
 
 class Fields(BaseModel):
@@ -462,9 +512,12 @@ def run_contract(job,client,run):
 
 
 @app.post("/api/jobs", status_code=202)
-def start(run: Run):
-    if run.models.keys() != defaults.keys() or not set(run.models.values()) <= set(choices):
-        raise HTTPException(400, "Выберите бесплатную модель для каждой роли")
+def start(run: Run, request: Request):
+    user = request.state.user
+    if user["plan"] == "free" and (run.rounds > 2 or run.compare_scan or run.candidates):
+        raise HTTPException(403, "Для этого режима нужен Pro")
+    if run.models.keys() != defaults.keys() or not set(run.models.values()) <= set(model_choices(user)):
+        raise HTTPException(400, "Модель недоступна на этом тарифе")
     if run.candidates and (run.snapshot or not run.rounds or
                            len({c.symbol for c in run.candidates}) != len(run.candidates)):
         raise HTTPException(400, "Для очереди нужны уникальные тикеры и минимум один раунд")
@@ -480,7 +533,7 @@ def start(run: Run):
     if run.compare_scan and (not snapshot or snapshot.price is None or not run.rounds or not laboratory.candidate(run.compare_scan,snapshot.symbol)):
         raise HTTPException(400,"Для сравнения нужен снимок с ценой и Z по этой акции и хотя бы один раунд")
     try:
-        client = OpenRouterClient(models=OpenRouterModels(**run.models))
+        client = OpenRouterClient(models=OpenRouterModels(**run.models), premium=os.getenv("QUANTORA_PRO_MODEL") if user["plan"] in ("pro", "admin") else None)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     with lock:
@@ -493,22 +546,24 @@ def start(run: Run):
                                total=6 + 2*run.rounds if run.rounds else 5)
         if run.candidates:
             job.update(symbol="Очередь", queue=[], count=len(run.candidates))
-            worker = Thread(target=batch, args=(job, client, run), daemon=True)
+            target, args = batch, (job, client, run)
         elif run.contract:
-            worker = Thread(target=run_contract, args=(job,client,run),daemon=True)
+            target, args = run_contract, (job, client, run)
         else:
-            worker = Thread(target=execute, args=(job, client, snapshot, run), daemon=True)
-        worker.start()
+            target, args = execute, (job, client, snapshot, run)
+        job["_owner"] = owner.get()
+        context = copy_context()
+        Thread(target=context.run, args=(target, *args), daemon=True).start()
     return {"id": key}
 
 
 @app.get("/api/jobs/{key}")
 def status(key: str):
     with lock:
-        if key not in jobs:
+        if key not in jobs or jobs[key].get("_owner") != owner.get():
             raise HTTPException(404, "Запуск не найден. Проверьте журнал.")
         job = jobs[key]
-        return deepcopy(job)
+        return deepcopy({k:v for k,v in job.items() if k != "_owner"})
 
 
 @app.get("/api/history")
@@ -692,7 +747,7 @@ def assess(symbol:str):
 @app.get("/api/books")
 def books():
     try:
-        return portfolios.summary()
+        return portfolios.summary(include_manual=not owner.get())
     except ValueError:
         raise HTTPException(400,"Проверьте токен песочницы")
 
@@ -726,16 +781,18 @@ def strategies(body: Watch):
 
 
 @app.get("/api/overview")
-def dashboard():
+def dashboard(request: Request):
+    if request.state.user["plan"] == "guest":
+        return dict(ranking=[], experiments=overview.experiments(include_manual=False))
     with ForecastMemory() as memory:
-        return dict(ranking=overview.ranking(memory), experiments=overview.experiments())
+        return dict(ranking=overview.ranking(memory), experiments=overview.experiments(include_manual=not owner.get()))
 
 
 @app.get("/api/chart/{symbol}")
 def chart(symbol: str, interval: Literal["1_MIN","5_MIN","15_MIN","HOUR","4_HOUR","DAY","WEEK"]="DAY"):
     valid_symbols([symbol])
     try:
-        return overview.chart(symbol,interval)
+        return overview.chart(symbol,interval,include_manual=not owner.get())
     except Exception:
         raise HTTPException(503, "Свечи T-Invest недоступны. Проверьте тикер и подключение.")
 
@@ -750,7 +807,9 @@ failures = []
 
 
 def authorize(request):
-    password = os.getenv("QUANTORA_ADMIN_PASSWORD") or "1234"
+    password = os.getenv("QUANTORA_ADMIN_PASSWORD")
+    if not password or password == "1234" or (os.getenv("QUANTORA_HTTPS") == "1" and len(password) < 16):
+        raise HTTPException(503, "Установите новый QUANTORA_ADMIN_PASSWORD")
     with admin_lock:
         now = time.monotonic()
         failures[:] = [t for t in failures if now - t < 60]
@@ -764,6 +823,16 @@ def authorize(request):
         failures.clear()
 
 
+@app.post("/api/admin/enter")
+def enter_admin(request: Request, response: Response):
+    return accounts.operator(request, response)
+
+
+@app.post("/api/admin/subscription")
+def subscription(request: Request, body: accounts.Subscription):
+    return accounts.subscribe(body)
+
+
 class Sources(Fields):
     channels: list[str] = Field(max_length=20)
     rss: list[str] = Field(max_length=10)
@@ -772,7 +841,6 @@ class Sources(Fields):
 
 @app.post("/api/admin/sources")
 def manage_sources(request: Request, body: Sources | None = None):
-    authorize(request)
     if body is None:
         return feed.sources()
     channels = list(
@@ -799,7 +867,6 @@ def manage_sources(request: Request, body: Sources | None = None):
 
 @app.post("/api/anomalies/score")
 def score_news(request: Request):
-    authorize(request)
     try:
         return dict(added=anomalies.score(events.settings()["symbols"]))
     except Exception:
@@ -874,7 +941,6 @@ class Collector(Fields):
 
 @app.post("/api/admin/collector")
 def collector(request: Request, body: Collector | None = None):
-    authorize(request)
     if body is not None:
         feed.put("collector", body.model_dump())
     return dict(
@@ -919,7 +985,6 @@ def review_errors():
 
 @app.post("/api/admin/health")
 def health(request: Request):
-    authorize(request)
     return dict(diagnostics.summary(), watch=events.settings(), autolab=feed.get("autolab", {}))
 
 
@@ -929,7 +994,6 @@ class Probe(Fields):
 
 @app.post("/api/admin/probe")
 def probe(request: Request, body: Probe):
-    authorize(request)
     if body.name not in diagnostics.providers():
         raise HTTPException(400, "Выберите сохранённый источник")
     try:
@@ -940,7 +1004,6 @@ def probe(request: Request, body: Probe):
 
 @app.post("/api/admin/quota")
 def quota(request: Request):
-    authorize(request)
     try:
         return diagnostics.quota()
     except Exception:
@@ -1021,7 +1084,6 @@ class Estimate(Fields):
 
 @app.post("/api/admin/estimate")
 def estimate(request: Request, body: Estimate):
-    authorize(request)
     valid_symbols([body.symbol])
     with feed.database() as db:
         db.execute(
@@ -1038,7 +1100,6 @@ class Fact(Fields):
 
 @app.post("/api/admin/fact/{key}")
 def fact(request: Request, key: int, body: Fact):
-    authorize(request)
     with feed.database() as db:
         row = db.execute(
             "UPDATE expectations SET actual=?,reported=? WHERE id=? AND actual IS NULL RETURNING symbol",
@@ -1083,7 +1144,6 @@ class Schedule(Fields):
 
 @app.post("/api/admin/autolab")
 def autolab(request: Request, body: Schedule):
-    authorize(request)
     if body.enabled and (body.rule.start > today() or body.rule.low > body.rule.high):
         raise HTTPException(400, "Проверьте параметры")
     cfg = body.model_dump(mode="json")

@@ -1,9 +1,11 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import React, { useState, useEffect } from "react";
 const show = (n) =>
   n == null
     ? "—"
     : typeof n === "number"
-      ? n.toLocaleString("ru-RU", { maximumFractionDigits: 3 })
+      ? n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 3 })
       : n;
 const time = (s) => (s ? s.slice(0, 16).replace("T", " ") : "—");
 export function Grid({ rows, cols }) {
@@ -615,7 +617,7 @@ export function Flow({ api, symbol }) {
   );
 }
 
-export function Studies({ api, rule, run }) {
+export function Studies({ api, rule, run, operator }) {
   const [archive, A] = useState(),
     [key, K] = useState(0);
   const study = archive?.[key];
@@ -634,7 +636,7 @@ export function Studies({ api, rule, run }) {
         наблюдений. Сначала 50% дат, затем два следующих окна по 1/6, последняя
         шестая часть — контроль. Открытые позиции между окнами не переносятся.
       </p>
-      <button
+      <button hidden={!operator}
         onClick={() =>
           run(async () => {
             A(await api("studies", rule));

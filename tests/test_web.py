@@ -34,13 +34,17 @@ class WebTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "test.db"
-        for mock in (patch.dict(os.environ, OPENROUTER_API_KEY="fake", T_INVEST_SANDBOX_TOKEN="fake", OPENROUTER_PROXY="localhost:80"),
+        for mock in (patch.dict(os.environ, QUANTORA_ADMIN_PASSWORD="test", OPENROUTER_API_KEY="fake", T_INVEST_SANDBOX_TOKEN="fake", OPENROUTER_PROXY="localhost:80"),
                      patch.object(web, "ForecastMemory", lambda: ForecastMemory(self.path)),
                      patch.object(web.OpenRouterClient, "complete_json", side_effect=answer)):
             self.router = mock.start()
             self.addCleanup(mock.stop)
-        self.client = TestClient(web.app, base_url="http://localhost", headers={"x-trade-ui": "1"})
+        self.client = TestClient(web.app, base_url="http://localhost", headers={"x-trade-ui": "1", "x-admin-password":"test"})
         self.addCleanup(self.client.close)
+        db = patch.object(web.accounts, "PATH", self.path)
+        db.start()
+        self.addCleanup(db.stop)
+        self.assertEqual(self.client.post("/api/admin/enter").status_code,200)
 
     def run_job(self, **params):
         if not any(k in params for k in ("snapshot","contract","candidates")):
@@ -53,6 +57,54 @@ class WebTests(unittest.TestCase):
                 return job
             time.sleep(.01)
         self.fail("Job timed out")
+
+    def test_admin_session(self):
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        with patch.object(web.accounts, "PATH", self.path):
+            with patch.dict(os.environ, QUANTORA_ADMIN_PASSWORD="1234"):
+                self.assertEqual(self.client.post("/api/admin/enter", headers={"x-admin-password":"1234"}).status_code,503)
+            self.assertEqual(self.client.post("/api/admin/enter", headers={"x-admin-password":"test"}).status_code,200)
+            self.assertEqual(self.client.get("/api/config").json()["user"]["plan"], "admin")
+            self.client.post("/api/auth/logout")
+            self.assertEqual(self.client.get("/api/history").status_code,401)
+
+    def test_accounts(self):
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        with patch.object(web.accounts, "PATH", self.path), patch.dict(os.environ, QUANTORA_PRO_MODEL="vendor/premium"):
+            self.assertEqual(self.client.get("/api/history").status_code, 401)
+            self.assertEqual(self.client.post("/api/jobs", json={}).status_code, 401)
+            alice = {"login":"alice", "password":"random test phrase"}
+            response = self.client.post("/api/auth/register", json=alice)
+            self.assertEqual(response.json()["plan"], "free")
+            self.assertIn("HttpOnly", response.headers["set-cookie"])
+            self.assertEqual(self.client.post("/api/auth/register", json=alice).status_code,409)
+            self.assertEqual(self.client.post("/api/jobs", json={"rounds":3}).status_code,403)
+            self.assertEqual(self.client.post("/api/events/settings", json={}).status_code,403)
+            self.assertNotIn("vendor/premium", self.client.get("/api/config").json()["choices"])
+            models = dict(web.defaults, technical="vendor/premium")
+            self.assertEqual(self.client.post("/api/jobs", json={"models":models}).status_code,400)
+            plan = {"login":"alice","plan":"pro"}
+            self.assertEqual(self.client.post("/api/admin/subscription", json=plan).status_code,401)
+            self.assertEqual(self.client.post("/api/admin/subscription", json=plan,
+                             headers={"x-admin-password":"test"}).status_code,200)
+            self.assertIn("vendor/premium", self.client.get("/api/config").json()["choices"])
+            job = self.run_job(rounds=3, models=models)
+            self.assertEqual(job["state"], "done")
+            key = list(web.jobs)[-1]
+            self.assertEqual(len(self.client.get("/api/history").json()["forecasts"]),1)
+            old = self.client.cookies.get(web.accounts.cookie())
+            self.client.post("/api/auth/logout")
+            self.client.cookies.set(web.accounts.cookie(),old)
+            self.assertEqual(self.client.get("/api/history").status_code,401)
+            self.client.cookies.clear()
+            self.client.post("/api/auth/register",json=dict(alice,login="bob"))
+            self.assertEqual(self.client.get("/api/history").json()["forecasts"],[])
+            self.assertEqual(self.client.get("/api/history/1").status_code,404)
+            self.assertEqual(self.client.get("/api/jobs/"+key).status_code,404)
+            self.assertEqual(self.client.post("/api/auth/login",json=alice).json()["plan"],"pro")
+            self.assertEqual(self.client.get("/api/history/1").status_code,200)
 
     def test_default_and_fallback(self):
         self.assertEqual(web.defaults["bear"], "particle-ai/particle-1:free")

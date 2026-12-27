@@ -1,8 +1,10 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import { Health, Expectations, Studies, Simulator } from "../news/DataDesk";
 import React, { useEffect, useState } from "react";
 const fmt = (x) =>
   typeof x === "number"
-    ? x.toLocaleString("ru-RU", { maximumFractionDigits: 2 })
+    ? x.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 2 })
     : (x ?? "—");
 const stamp = (s) => s.slice(0, 19).replace("T", " ");
 const defaults = {
@@ -138,6 +140,27 @@ function Admin({ api, run }) {
           Выйти
         </button>
       </div>
+      <details>
+        <summary>Тариф пользователя</summary>
+        <form className="line" onSubmit={e => {
+          e.preventDefault();
+          const body = Object.fromEntries(new FormData(e.currentTarget));
+          run(async () => {
+            const result = await api("admin/subscription", body, password);
+            N(result.login + " · " + result.plan);
+          });
+        }}>
+          <label>Имя пользователя<input name="login" required /></label>
+          <label>Тариф<select name="plan"><option value="free">Free</option><option value="pro">Pro</option></select></label>
+          <button className="primary">Сохранить тариф</button>
+          <span role="status">{notice}</span>
+        </form>
+      </details>
+      <button onClick={() => run(async () => {
+        await api("admin/enter", {}, password);
+        sessionStorage.removeItem("trade.job");
+        location.assign("/");
+      })}>Войти как администратор на 30 минут</button>
       <div className="tools">
         {["Источники", "Диагностика", "Ожидания"].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
@@ -288,7 +311,7 @@ function Admin({ api, run }) {
     </>
   );
 }
-export default function Lab({ api, page, pick }) {
+export default function Lab({ api, page, pick, operator }) {
   const [proposal, setProposal] = useState(""),
     [review, setReview] = useState("");
   const [data, D] = useState(),
@@ -350,7 +373,7 @@ export default function Lab({ api, page, pick }) {
               оценками и более. Время московское.
             </p>
             <div className="line">
-              <button
+              <button hidden={!operator}
                 className="primary"
                 onClick={() =>
                   run(async () => {
@@ -454,7 +477,7 @@ export default function Lab({ api, page, pick }) {
         ) : (
           <>
             <h2>Лаборатория стратегий</h2>
-            <Studies {...{ api, rule, run }} />
+            <Studies {...{ api, rule, run, operator }} />
             <Simulator {...{ api, run }} />
             <p>
               Только акции. Первое наблюдение каждого тикера за день. Вход на

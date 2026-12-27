@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import { Dashboard, Company } from "./Insights";
 import React, { useEffect, useState } from "react";
 import {

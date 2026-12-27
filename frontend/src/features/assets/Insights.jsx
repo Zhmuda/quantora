@@ -1,3 +1,5 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import PriceChart from "../../components/charts/PriceChart";
 import React, { useState, useEffect } from "react";
 import { ChevronDown, Activity } from "lucide-react";
@@ -12,9 +14,9 @@ const types = { BUY: "Рост", HOLD: "Удерживать", SELL: "Сниже
 const pct = (n) =>
   n == null
     ? "—"
-    : n.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + "%";
+    : n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 2 }) + "%";
 const fmt = (n) =>
-  n == null ? "—" : n.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+  n == null ? "—" : n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 3 });
 export function Consensus({ opinions }) {
   return (
     <details className="panel trace votes">
@@ -122,7 +124,7 @@ export function Dashboard({ api, rows, reload }) {
     try {
       lastCheck = {
         status: await api("connections", {}),
-        stamp: new Date().toLocaleTimeString("ru-RU"),
+        stamp: new Date().toLocaleTimeString((document.documentElement.lang === "en" ? "en-US" : "ru-RU")),
       };
       check(lastCheck.status);
       D(lastCheck.stamp);

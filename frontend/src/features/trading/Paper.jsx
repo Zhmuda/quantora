@@ -1,9 +1,11 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import Manual from "./Manual";
 import React, { useState, useEffect } from "react";
 import { Pause, Play, ArrowRight, Radio } from "lucide-react";
 
 const price = (n) =>
-  Number(n.toPrecision(6)).toLocaleString("ru-RU", {
+  Number(n.toPrecision(6)).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), {
     maximumSignificantDigits: 6,
   });
 const steps = {
@@ -132,7 +134,7 @@ export default function Paper({ api, show, config }) {
   const [data, set] = useState(),
     [error, warn] = useState(""),
     [busy, wait] = useState(false),
-    [study, view] = useState("manual");
+    [study, view] = useState(config?.user.plan === "admin" ? "manual" : "auto");
   useEffect(() => {
     let active = true;
     async function poll() {
@@ -168,7 +170,7 @@ export default function Paper({ api, show, config }) {
   return (
     <div className="bt paper">
       <div className="tabs">
-        <button
+        <button hidden={config?.user.plan !== "admin"}
           aria-pressed={study === "manual"}
           onClick={() => view("manual")}
         >
@@ -196,7 +198,7 @@ export default function Paper({ api, show, config }) {
                 <Radio size={22} />
                 Бумажный эксперимент
               </h3>
-              <button disabled={busy} onClick={change}>
+              <button hidden={config?.user.plan !== "admin"} disabled={busy} onClick={change}>
                 {plan?.enabled ? (
                   <>
                     <Pause size={16} />
@@ -223,7 +225,7 @@ export default function Paper({ api, show, config }) {
               <p>
                 С {plan.start} до {plan.until} · проверка сервера{" "}
                 {plan.checked
-                  ? new Date(plan.checked).toLocaleString("ru-RU")
+                  ? new Date(plan.checked).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"))
                   : "ожидается"}
               </p>
             )}
@@ -308,7 +310,7 @@ export default function Paper({ api, show, config }) {
                 {i.decided && (
                   <p>
                     Решение зафиксировано{" "}
-                    {new Date(i.decided).toLocaleString("ru-RU")}
+                    {new Date(i.decided).toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"))}
                   </p>
                 )}
                 {i.outcome && (

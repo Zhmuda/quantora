@@ -10,10 +10,10 @@ INITIAL=100000
 SIZE=10000
 
 
-def decisions():
+def decisions(include_manual=True):
     with paper.database() as db:
         items=[]
-        for table in ("trials","manual_items"):
+        for table in (("trials","manual_items") if include_manual else ("trials",)):
             for row in db.execute(f"SELECT decided,candidate,report FROM {table} WHERE decided IS NOT NULL"):
                 items.append((row["decided"],json.loads(row["candidate"]),json.loads(row["report"])))
         return sorted(items,key=lambda r:r[0])
@@ -76,9 +76,9 @@ def replay(items, provider, end):
     return dict(books=list(books.values()),missing=sorted(set(unavailable)),decisions=len(items),end=end)
 
 
-def summary():
+def summary(include_manual=True):
     end=paper.now().date()-timedelta(days=1)
-    items=decisions()
+    items=decisions(include_manual)
     result=replay(items,TInvestMarketDataAdapter() if items and items[0][0][:10]<end.isoformat() else None,end)
     dates=[t["opened"] for b in result["books"] for t in b["trades"]]
     if dates:

@@ -131,7 +131,8 @@ class LabTests(unittest.TestCase):
             ),
         ):
             snap = anomalies.scan(provider, ["SBER"], [])
-        self.assertEqual(self.client.get("/api/anomalies?key=1").json()["snapshot"], snap)
+        with patch.object(web.accounts, "current", return_value={"login":"reader", "plan":"free"}):
+            self.assertEqual(self.client.get("/api/anomalies?key=1").json()["snapshot"], snap)
 
     def test_next_session(self):
         row = dict(symbol="SBER", group="Акции", price=100, z=2, side="LONG", volume=3, move=0, rsi=50)

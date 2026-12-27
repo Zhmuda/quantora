@@ -1,9 +1,11 @@
+/** @jsx ui */
+import { ui } from "../../i18n.js";
 import { Instruments, Stories, Flow } from "./DataDesk";
 import React, { useEffect, useState } from "react";
 const date = (x) => x?.slice(0, 16).replace("T", " ");
 const money = (x) =>
-  x.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " ₽";
-export default function Desk({ api, tab }) {
+  x.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 2 }) + " ₽";
+export default function Desk({ api, tab, operator }) {
   const [data, D] = useState(),
     [cfg, C] = useState(),
     [input, I] = useState(""),
@@ -86,7 +88,7 @@ export default function Desk({ api, tab }) {
                 "Проверьте список"
               ) : tab === 0 ? (
                 <>
-                  <button
+                  <button hidden={!operator}
                     className="primary"
                     onClick={() =>
                       run(async () => {
@@ -124,7 +126,7 @@ export default function Desk({ api, tab }) {
                   <Flow key={symbol} {...{ api, symbol }} />
                 </>
               )}
-              <details>
+              <details hidden={!operator}>
                 <summary>
                   Мониторинг · {data.settings.enabled ? "включён" : "выключен"}{" "}
                   · {data.settings.symbols.join(", ")}
@@ -235,7 +237,7 @@ export default function Desk({ api, tab }) {
                 </select>
                 {!macro && (
                   <button
-                    disabled={!data.gemini}
+                    hidden={!operator} disabled={!data.gemini}
                     onClick={() =>
                       run(async () => {
                         await api("events/gemini/" + symbol, {});

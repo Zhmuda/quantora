@@ -1,4 +1,5 @@
 """Local forecast journal. No network access."""
+from contextvars import ContextVar
 import argparse
 import json
 import math
@@ -10,6 +11,7 @@ from pathlib import Path
 from investment_analyst.domain.models import InvestmentConclusion
 
 
+owner = ContextVar("forecast_owner", default="")
 HORIZONS = (3, 7, 14, 30, 90)
 
 
@@ -24,6 +26,7 @@ def check_price(price):
 
 class ForecastMemory:
     def __init__(self, path=Path(".local/forecasts.sqlite3")):
+        self.owner = owner.get()
         self.db = storage.connect(path, "forecasts")
 
     def __enter__(self):
@@ -42,15 +45,15 @@ class ForecastMemory:
         start = today()
         with storage.transaction(self.db):
             return self.db.execute(
-                "INSERT INTO forecasts(symbol,created,due,price,signal,report) VALUES(?,?,?,?,?,?) RETURNING id",
+                "INSERT INTO forecasts(symbol,created,due,price,signal,report,owner) VALUES(?,?,?,?,?,?,?) RETURNING id",
                 (result.symbol, start.isoformat(), (start + timedelta(days=horizon)).isoformat(),
-                 price, result.signal.value, json.dumps(report, ensure_ascii=False))).fetchone()[0]
+                 price, result.signal.value, json.dumps(report, ensure_ascii=False), self.owner)).fetchone()[0]
 
     def report(self, forecast_id):
-        row = self.db.execute("SELECT report FROM forecasts WHERE id=?", (forecast_id,)).fetchone()
+        row = self.db.execute("SELECT report FROM forecasts WHERE id=? AND owner=?", (forecast_id, self.owner)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def settle(self, forecast_id, price, *, observed=None):
+    def settle(self, forecast_id, price, *, observed=None, account=None):
         check_price(price)
         day = today().isoformat()
         observed = observed or day
@@ -59,13 +62,13 @@ class ForecastMemory:
         with storage.transaction(self.db):
             updated = self.db.execute(
                 """UPDATE forecasts SET final_price=?, observed=?
-                   WHERE id=? AND due<=? AND final_price IS NULL""", (price, observed, forecast_id, observed))
+                   WHERE id=? AND owner=? AND due<=? AND final_price IS NULL""", (price, observed, forecast_id, self.owner if account is None else account, observed))
             if not updated.rowcount:
                 raise ValueError("Прогноз не найден, срок не наступил или результат уже внесён")
 
     def pending(self):
         return self.db.execute(
-            "SELECT id, symbol, due FROM forecasts WHERE final_price IS NULL AND due<=? ORDER BY due",
+            "SELECT id, symbol, due, owner FROM forecasts WHERE final_price IS NULL AND due<=? ORDER BY due",
             (today().isoformat(),)).fetchall()
 
     def track_record(self, symbol=None, horizon=None):
@@ -74,8 +77,8 @@ class ForecastMemory:
         for row in self.db.execute(
                 """SELECT price, final_price, report FROM forecasts
                    WHERE final_price IS NOT NULL AND symbol!='DEMO' AND observed<=?
-                   AND (CAST(? AS TEXT) IS NULL OR symbol=?) ORDER BY observed DESC, id DESC""",
-                (today().isoformat(), symbol, symbol)):
+                   AND owner=? AND (CAST(? AS TEXT) IS NULL OR symbol=?) ORDER BY observed DESC, id DESC""",
+                (today().isoformat(), self.owner, symbol, symbol)):
             report = json.loads(row["report"])
             if horizon and report.get("horizon", 30) != horizon:
                 continue
@@ -93,8 +96,9 @@ class ForecastMemory:
     def summary(self):
         rows = []
         hits = count = 0
-        for row in self.db.execute("SELECT * FROM forecasts ORDER BY id DESC"):
+        for row in self.db.execute("SELECT * FROM forecasts WHERE owner=? ORDER BY id DESC", (self.owner,)):
             item = dict(row)
+            item.pop("owner")
             report = json.loads(item.pop("report"))
             item["confidence"] = report.get("confidence")
             item["profile_signals"] = report.get("execution", {}).get("profile_signals", {})

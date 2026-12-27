@@ -5,6 +5,15 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+ACCOUNTS = """
+CREATE TABLE IF NOT EXISTS accounts (
+    login TEXT PRIMARY KEY, salt TEXT NOT NULL, digest TEXT NOT NULL,
+    plan TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free','pro')));
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, login TEXT NOT NULL REFERENCES accounts(login), expires BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+"""
+
 POSTGRES = os.getenv("QUANTORA_POSTGRES") == "1"
 SCHEMA = {
     "events": """
@@ -89,6 +98,10 @@ def connect(path, group):
     db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA[group])
+    if group == "forecasts":
+        db.executescript(ACCOUNTS)
+        if not any(row[1] == "owner" for row in db.execute("PRAGMA table_info(forecasts)")):
+            db.execute("ALTER TABLE forecasts ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
     return db
 
 
@@ -108,6 +121,11 @@ def initialize():
     with psycopg.connect() as db:
         db.execute("SELECT pg_advisory_xact_lock(734112)")
         db.execute("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)")
+        db.execute(ACCOUNTS)
+        db.execute(SCHEMA["forecasts"].replace("id INTEGER PRIMARY KEY", "id SERIAL PRIMARY KEY")
+                   .replace(" REAL", " DOUBLE PRECISION"))
+        db.execute("ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT ''")
+        db.execute("CREATE INDEX IF NOT EXISTS forecasts_owner ON forecasts(owner,id)")
         if db.execute("SELECT 1 FROM migrations WHERE name='sqlite-v1'").fetchone():
             return
         for group, ddl in SCHEMA.items():
