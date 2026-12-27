@@ -420,18 +420,18 @@ function Setup({
       <fieldset disabled={busy || loading}>
         <div className="formgrid">
           <label>
-            Тикер актива или неоактива
+            Код актива на бирже (тикер)
             <input
               required
               pattern="[A-Za-z0-9_\-]{1,20}"
-              placeholder="Введите тикер"
+              placeholder="Например, SBER"
               value={(values.symbol || "").replace(/PERPA$/i, "perpA")}
               onChange={(e) => ticker(e.target.value)}
             />
           </label>
           <Horizon value={horizon} onChange={changeHorizon} />
           <label>
-            Раунды дебатов
+            Сколько раз сравнить аргументы за и против
             <select value={rounds} onChange={(e) => choose(+e.target.value)}>
               {[0, 1, 2, 3].map((n) => (
                 <option key={n} value={n}>
@@ -458,7 +458,7 @@ function Setup({
                 </span>
               </div>
             )}
-            <button className="primary" type="button" onClick={collect}>
+            <button className="secondary" type="button" onClick={collect}>
               {loading ? "Загрузка…" : "Собрать новости"}
             </button>
             <Research data={research} values={values} edit={edit} />
@@ -477,7 +477,7 @@ function Setup({
         ) : (
           <>
             <button
-              className="primary"
+              className="secondary"
               type="button"
               disabled={!/^[A-Z0-9_-]{1,20}$/.test(values.symbol || "")}
               onClick={collect}
@@ -712,7 +712,7 @@ export default function Workspace({ show, page, go }) {
             ? [
                 ["desk", "Новости", Newspaper],
                 ["strategies", "Сигналы стратегий", ChartNoAxesCombined],
-                ["anomalies", "Новостные аномалии", Newspaper],
+                ["anomalies", "Всплески в новостях", Newspaper],
                 ["lab", "Лаборатория", Layers],
               ]
             : ["setup", "history"].includes(page)
@@ -724,7 +724,7 @@ export default function Workspace({ show, page, go }) {
               : [
                   ["paper", "Наблюдение", Radio],
                   ["books", "Виртуальные портфели", Layers],
-                  ["backtest", "Бэктест", ChartNoAxesCombined],
+                  ["backtest", "Проверка на истории", ChartNoAxesCombined],
                 ]
           ).map(([k, title, Icon]) => (
             <button
@@ -854,7 +854,10 @@ export default function Workspace({ show, page, go }) {
           )}
           {job && !job.queue && (
             <>
-              <progress max={job.total} value={done} /> {done} из {job.total}
+              <div className="milestone">
+                <span className="badge">Пройдено этапов · {done} из {job.total}</span>
+                <progress aria-label="Выполненные этапы анализа" max={job.total} value={done} />
+              </div>
               <Log events={job.events} />
               <p>{job.message}</p>
             </>

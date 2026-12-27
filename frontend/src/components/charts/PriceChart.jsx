@@ -81,6 +81,7 @@ export default function PriceChart({
     () => indicators(bars, periods[2], periods[0], periods[1], intraday),
     [bars, periods, intraday],
   );
+  const panel = useRef(null), expandButton = useRef(null);
   const box = useRef(null),
     drag = useRef(null);
   const [width, setWidth] = useState(800),
@@ -127,11 +128,25 @@ export default function PriceChart({
   }, [count]);
   useEffect(() => {
     if (!wide) return;
+    const outside = [];
+    for (let node = panel.current; node && node !== document.body; node = node.parentElement) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && !sibling.inert) {
+          sibling.inert = true;
+          outside.push(sibling);
+        }
+      }
+    }
+    expandButton.current?.focus();
     const exit = (e) => {
       if (e.key === "Escape") expand(false);
     };
     window.addEventListener("keydown", exit);
-    return () => window.removeEventListener("keydown", exit);
+    return () => {
+      window.removeEventListener("keydown", exit);
+      outside.forEach(node => { node.inert = false; });
+      expandButton.current?.focus({preventScroll:true});
+    };
   }, [wide]);
   if (!count) return <p>Нет завершённых свечей.</p>;
   const data = bars.slice(first, end),
@@ -195,6 +210,9 @@ export default function PriceChart({
         0,
         n - 1,
       );
+    markClose(i);
+  }
+  function markClose(i) {
     setMeasure((prev) => (prev.length === 1 ? [prev[0], i] : [i]));
   }
   const signals = new Map();
@@ -271,6 +289,12 @@ export default function PriceChart({
     });
   }
   function key(e) {
+    if (e.target !== e.currentTarget) return;
+    if (tools.ruler && e.key === "Enter") {
+      e.preventDefault();
+      markClose(first + index);
+      return;
+    }
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       const next = index + (e.key === "ArrowLeft" ? -1 : 1);
       if (next < 0 || next >= n) move(first + (next < 0 ? -1 : 1));
@@ -294,7 +318,7 @@ export default function PriceChart({
       .join(" ");
   const curve = path(data.map((b) => b.close));
   return (
-    <div className={"candles" + (wide ? " expanded" : "")}>
+    <div ref={panel} role={wide ? "dialog" : "group"} aria-modal={wide || undefined} aria-label="График цены" className={"candles" + (wide ? " expanded" : "")}>
       <div className="priceTools">
         <strong>
           {focus.symbol} · {intraday ? "МСК" : interval === "DAY" ? "1Д" : "1Н"}{" "}
@@ -322,6 +346,7 @@ export default function PriceChart({
           ].map(([Icon, title, click, on]) => (
             <button
               key={title}
+              ref={Icon === Maximize2 || Icon === Minimize2 ? expandButton : undefined}
               aria-label={title}
               title={title}
               aria-pressed={on}
@@ -350,7 +375,7 @@ export default function PriceChart({
         ].map(([k, title]) => (
           <button
             key={k}
-            aria-pressed={tools[k]}
+            aria-pressed={!!tools[k]}
             onClick={() => {
               if (k === "ruler") setMeasure([]);
               toggle({ ...tools, [k]: !tools[k] });
@@ -399,7 +424,7 @@ export default function PriceChart({
       {tools.ruler && (
         <p>
           {measure.length < 2
-            ? "Выберите два закрытия на графике"
+            ? "Выберите две свечи мышью или используйте стрелки и Enter на графике"
             : measure.map((i) => bars[i].day).join(" → ") +
               " · " +
               Math.abs(measure[1] - measure[0]) +

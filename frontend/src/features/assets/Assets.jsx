@@ -118,13 +118,40 @@ export default function Assets({ api, go, show, active, page }) {
   return (
     <section className="assets">
       <div className="assetHead">
-        <h1>Анализ активов</h1>
+        <h1>Мои разборы</h1>
         <button className="primary" onClick={() => go("setup")}>
           <Plus size={18} />
           Новый анализ
         </button>
       </div>
-      {data && <Dashboard api={api} rows={data} reload={reload} />}
+
+      {data && !data.length && (
+        <section className="journey">
+          <div>
+            <span className="badge">Первый разбор</span>
+            <h2>С чего начать?</h2>
+            <p>Нажмите «Новый анализ». На примере одной компании разберём, что влияет на цену её акций.</p>
+            <ol><li>Выберите компанию</li><li>Посмотрите аргументы</li><li>Сравните с результатом позже</li></ol>
+          </div>
+          <svg viewBox="0 0 200 160" aria-hidden="true">
+            <circle cx="98" cy="80" r="73" fill="var(--tint)"/>
+            <path d="M15 115 Q68 153 85 108 T174 43" stroke="var(--accent)" strokeWidth="3" strokeDasharray="4 7" fill="none"/>
+            <g transform="rotate(-12 95 78)">
+              <rect x="51" y="30" width="88" height="103" rx="15" fill="var(--surface)" stroke="var(--accent)" strokeWidth="3"/>
+              <path d="M68 52h42M68 65h24M68 110V89m14 21V78m14 32V95" stroke="var(--accent)" strokeWidth="6" strokeLinecap="round"/>
+            </g>
+            <path d="m143 102 25 26" stroke="var(--accent)" strokeWidth="12" strokeLinecap="round"/>
+            <circle cx="126" cy="85" r="26" fill="var(--surface)" stroke="var(--accent)" strokeWidth="7"/>
+            <path d="M126 70l4 11 11 4-11 4-4 11-4-11-11-4 11-4Z" fill="#e6a229"/>
+          </svg>
+        </section>
+      )}
+      {data && (data.length ? <Dashboard api={api} rows={data} reload={reload} /> :
+        <details className="firstStats">
+          <summary>Статистика и подключения</summary>
+          <Dashboard api={api} rows={data} reload={reload} />
+        </details>
+      )}
       <div className="panel assetPanel">
         <div className="assetFilters">
           <div className="assetMode">
@@ -168,8 +195,8 @@ export default function Assets({ api, go, show, active, page }) {
         {!data && !error && <p>Загружаем анализы…</p>}
         {data && !data.length && (
           <div className="emptyAssets">
-            <h3>Здесь появятся ваши решения по активам</h3>
-            <p>Нажмите «Новый анализ» и выберите тикер.</p>
+            <h3>Здесь будут ваши отчёты</h3>
+            <p>После анализа можно вернуться к прогнозу и проверить, как изменилась цена.</p>
           </div>
         )}
         {!!data?.length && !visible.length && (

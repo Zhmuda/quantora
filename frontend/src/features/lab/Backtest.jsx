@@ -250,7 +250,7 @@ export default function Backtest({ api, config }) {
   return (
     <div className="bt">
       <section className="panel">
-        <h3>Бэктест скринера</h3>
+        <h3>Как отбор работал в прошлом</h3>
         <p>
           Сравнение пяти горизонтов на дневных свечах T-Invest. Новости, дебаты
           и журнал прогнозов не используются.

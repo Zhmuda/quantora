@@ -154,7 +154,7 @@ export function Dashboard({ api, rows, reload }) {
           <small>Действующие BUY и SELL</small>
         </div>
         <div>
-          <small>Точность направлений</small>
+          <small>Верных прогнозов направления</small>
           <b>
             {pct(
               checked.length
@@ -166,12 +166,12 @@ export function Dashboard({ api, rows, reload }) {
           <small>Проверено {checked.length} прогнозов</small>
         </div>
         <div>
-          <small>Доходность экспериментов</small>
+          <small>Средний результат на практике</small>
           <b>{pct(exp?.net)}</b>
           <small>Средняя · закрыто {exp?.count ?? "—"} сделок</small>
         </div>
         <div>
-          <small>Суммарный результат</small>
+          <small>Виртуальный результат</small>
           <b>{exp?.profit != null ? fmt(exp.profit) + " ₽" : "—"}</b>
           <small>По 10 000 ₽ на сценарий</small>
         </div>

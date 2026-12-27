@@ -1,5 +1,5 @@
 import { Consensus } from "./features/assets/Insights";
-import { Moon, Sun } from "lucide-react";
+import { Moon, Sun, Compass, Lightbulb, FlaskConical, PanelLeft } from "lucide-react";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -21,6 +21,7 @@ import "@fontsource-variable/manrope/index.css";
 import Workspace, { AdminPage, Log } from "./app/Workspace";
 
 import "./style.css";
+import "./styles/investor.css";
 
 const roles = {
   macro: [Activity, "Макроэкономика", "Индекс и внешние события"],
@@ -320,6 +321,7 @@ function App() {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.setItem("kontur.theme", dark ? "dark" : "light");
   }, [dark]);
+  const [compact, fold] = useState(false);
   const local = location.protocol === "file:";
   const [page, go] = useState("assets");
   const [origin, back] = useState("assets");
@@ -336,37 +338,40 @@ function App() {
   }
   return (
     <>
-      <header>
-        <nav>
-          <button className="brand" onClick={() => go("assets")}>
+      <header className={local ? "" : compact ? "rail compact" : "rail"}>
+        <nav aria-label="Основные разделы">
+          <button aria-label="Quantora" className="brand" onClick={() => go("assets")}>
             <span>
               <Activity />
             </span>
-            Quantora
+            <b>Quantora</b>
           </button>
           {!local && (
             <div className="sections">
               {[
                 [
                   "assets",
-                  "Анализ активов",
+                  "Мои разборы",
                   ["assets", "company", "setup", "report", "history", "run"],
                 ],
                 ["ideas", "Поиск идей", ["ideas"]],
                 ["desk", "Рынок", ["desk", "strategies", "anomalies", "lab"]],
-                ["paper", "Эксперименты", ["paper", "books", "backtest"]],
+                ["paper", "Практика", ["paper", "books", "backtest"]],
               ].map(([key, title, pages]) => (
                 <button
                   key={key}
+                  title={title} aria-label={title}
                   aria-current={pages.includes(page) ? "page" : undefined}
                   onClick={() => go(key)}
                 >
-                  {title}
+                  {React.createElement({assets: Compass, ideas: Lightbulb, desk: Newspaper, paper: FlaskConical}[key], {size:19})}
+                  <span>{title}</span>
                 </button>
               ))}
             </div>
           )}
           <div className="navActions">
+            {!local && <button className="fold" aria-label={compact ? "Развернуть меню" : "Свернуть меню"} aria-expanded={!compact} onClick={() => fold(!compact)}><PanelLeft size={19}/></button>}
             <button
               className="theme"
               aria-label="Тёмная тема"

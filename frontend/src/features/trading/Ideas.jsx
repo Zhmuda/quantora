@@ -74,7 +74,7 @@ export default function Ideas({
   const count = rounds || 2;
   return (
     <section className="panel scanner">
-      <h3>Поиск торговых идей</h3>
+      <h3>Какие активы изучить</h3>
       <form onSubmit={scan}>
         <label>
           Список активов

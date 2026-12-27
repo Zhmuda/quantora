@@ -130,7 +130,7 @@ export default function Manual({ api, show, states, status, config }) {
   return (
     <div className="manual">
       <section className="panel">
-        <h3>Новый эксперимент</h3>
+        <h3>Новая виртуальная сделка</h3>
         <p>
           Разовый запуск по выбранным акциям. Автоматическое наблюдение остаётся
           в прежнем режиме. Заявки брокеру не отправляются.
