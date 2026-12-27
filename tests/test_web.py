@@ -247,6 +247,55 @@ class WebTests(unittest.TestCase):
         self.assertEqual(report["execution"]["profile"], "balanced")
         self.assertEqual(self.client.post("/api/jobs", json={"profile":"unknown"}).status_code, 422)
 
+    def test_economy_access_and_cache(self):
+        from investment_analyst.services import feed
+        from datetime import timedelta
+        stamp = feed.now()
+        with patch.object(feed, "DB", self.path.with_name("market.db")), \
+             patch.object(feed, "now", return_value=stamp) as clock, \
+             patch.object(web.economy, "download") as download:
+            download.return_value = [{"date":"2025-12-19", "value":10.0}]
+            url = "/api/economy/rate"
+            first = self.client.get(url).json()
+            self.assertFalse(first["stale"])
+            self.assertEqual(self.client.get(url).json(), first)
+            download.assert_called_once_with("rate")
+            clock.return_value = stamp + timedelta(hours=1)
+            download.side_effect = ValueError()
+            stale = self.client.get(url).json()
+            self.assertTrue(stale["stale"])
+            self.assertEqual(stale["checked"], first["checked"])
+            self.assertEqual(stale["rows"], first["rows"])
+            self.assertEqual(self.client.get(url).json(), stale)
+            self.assertEqual(download.call_count, 2)
+            self.assertEqual(self.client.get("/api/economy/fx").json()["rows"], [])
+            self.assertEqual(self.client.get("/api/economy/other").status_code, 404)
+            self.client.cookies.clear()
+            self.assertEqual(self.client.get(url).status_code, 401)
+
+    def test_economy_tables(self):
+        parse = web.economy.parse
+        def table(headers, cells, kind="data"):
+            return (f'<table class="{kind}"><thead><tr>' + "".join(f"<th>{h}</th>" for h in headers)
+                    + '</tr></thead><tbody><tr class="dividend_approved">'
+                    + "".join(f"<td>{v}</td>" for v in cells) + "</tr></tbody></table>")
+        rate = table(["Дата","Ставка"],["01.12.2025","13,50"])
+        self.assertEqual(parse("rate", rate), [{"date":"2025-12-01","value":13.5}])
+        with self.assertRaises(ValueError):
+            parse("rate", rate.replace("Ставка","Цена"))
+        inflation = table(["Дата","Ставка","Инфляция, % г/г"],["10.2025","15","7,1"])
+        self.assertEqual(parse("inflation", inflation), [{"date":"2025-10","value":7.1}])
+        fx = '<input data-default-value="01.12.2025">' + table(
+            ["код","Букв. код","Единиц","Валюта","Курс"],["156","CNY","10","юань","121,5"])
+        self.assertEqual(parse("fx", fx)[0]["value"], 12.15)
+        curve = table(["Дата","Срок до погашения, лет","0,25","5"],["02.12.2025","0","11,10"])
+        self.assertEqual([r["value"] for r in parse("curve", curve)], [0, 11.1])
+        dividends = table(["","Тикер","","Дивиденд, руб","","","","Дата закрытия реестра",""],
+                          ["","TEST","2025","0,0123","","","01.12.2025","02.12.2025",""],"trades-table")
+        item = parse("dividends", dividends)[0]
+        self.assertEqual((item["record"], item["amount"], item["recommended"]), ("2025-12-02",0.0123,True))
+        self.assertFalse(parse("dividends", dividends.replace("0,0123","0,0123 (П)"))[0]["recommended"])
+
     def test_excerpts_in_analysis(self):
         from investment_analyst.services import feed
         note = dict(symbol="TEST", year=2024, source="https://example.org/annual", page=9,

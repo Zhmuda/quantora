@@ -394,7 +394,7 @@ function App() {
                 ],
                 ["companies", "Компании", ["companies"]],
                 ["ideas", "Поиск идей", ["ideas"]],
-                ["desk", "Рынок", ["desk", "strategies", "anomalies", "lab"]],
+                ["desk", "Рынок", ["desk", "economy", "strategies", "anomalies", "lab"]],
                 ["paper", "Практика", ["paper", "books", "backtest"]],
               ].map(([key, title, pages]) => (
                 <button

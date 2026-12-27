@@ -1,6 +1,7 @@
 /** @jsx ui */
 import { ui } from "../i18n.js";
 import Lab from "../features/lab/Lab";
+import Economy from "../features/news/Economy";
 import Desk from "../features/news/Desk";
 import Companies from "../features/assets/Companies";
 import Assets from "../features/assets/Assets";
@@ -14,6 +15,7 @@ import Ideas, { Horizon } from "../features/trading/Ideas";
 import { Research, context, headline } from "../features/assets/Research";
 import React, { useEffect, useState } from "react";
 import {
+  CalendarDays,
   Play,
   History,
   SlidersHorizontal,
@@ -758,13 +760,14 @@ export default function Workspace({ show, page, go, config }) {
   const done = job?.events.filter((e) => e.state === "done").length || 0;
   return (
     <div className="workspace">
-      {(["desk", "strategies", "anomalies", "lab"].includes(page) ||
+      {(["desk", "economy", "strategies", "anomalies", "lab"].includes(page) ||
         ["paper", "books", "backtest"].includes(page) ||
         ["setup", "history"].includes(page)) && (
         <div className="tools">
-          {(["desk", "strategies", "anomalies", "lab"].includes(page)
+          {(["desk", "economy", "strategies", "anomalies", "lab"].includes(page)
             ? [
                 ["desk", "Новости", Newspaper],
+                ["economy", "Экономика и дивиденды", CalendarDays],
                 ["strategies", "Сигналы стратегий", ChartNoAxesCombined],
                 ["anomalies", "Всплески в новостях", Newspaper],
                 ["lab", "Лаборатория", Layers],
@@ -801,6 +804,7 @@ export default function Workspace({ show, page, go, config }) {
           {id ? "Ход анализа" : "Последний запуск"}
         </button>
       )}
+      {page === "economy" && <Economy api={api}/>}
       {page === "companies" && (
         <Companies api={api} pick={symbol => { pick({symbol}); go("setup"); window.scrollTo(0, 0); }} />
       )}

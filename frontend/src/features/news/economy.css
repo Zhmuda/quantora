@@ -1,0 +1,14 @@
+.economy { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; font-variant-numeric:tabular-nums }
+.workspace .economy .panel { display:flex; flex-direction:column; margin:0; min-width:0; padding:20px; gap:12px }
+.workspace .economy h2 { font-size:1.25rem; margin:0 }
+.economy strong { font-size:1.75rem; color:var(--accent) }
+.economy p { margin:0; max-width:72ch; color:var(--muted) }
+.economy footer,.fxRow { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px }
+.economy footer { margin-top:auto; border-top:1px solid var(--line); padding-top:12px; font-size:var(--small); color:var(--muted) }
+.economy footer a { color:var(--accent); text-decoration:underline }
+.econ-dividends,.econ-curve { grid-column:1/-1 }
+.economy .plot svg { padding-inline:12px; overflow:visible }
+.economy .plot table { width:100%; border-collapse:collapse }
+.economy .plot :is(td,th) { padding:12px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap }
+.economy input { max-width:320px }
+@media(max-width:850px) { .economy { grid-template-columns:minmax(0,1fr) } }

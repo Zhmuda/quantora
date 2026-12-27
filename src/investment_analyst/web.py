@@ -35,7 +35,7 @@ from investment_analyst.data import sources
 from investment_analyst.services import diagnostics
 from investment_analyst.analysis import intelligence
 from investment_analyst.analysis import discovery
-from investment_analyst.data import tape
+from investment_analyst.data import economy, tape
 from investment_analyst.data.tinvest import neo as is_neo
 from investment_analyst.env import load_openrouter_env, load_sandbox_env, load_news_env, _load
 from investment_analyst.ai.llm import LLMCoordinator
@@ -851,6 +851,13 @@ def strategies(body: Watch):
     rows.sort(key=lambda r:-r["change"])
     return dict(rows=rows,missing=[s for s,r in zip(symbols,loaded) if not r],index=regime,
                 pairs=quant.compare(reports))
+
+
+@app.get("/api/economy/{key}")
+def economic_data(key: str):
+    if key not in economy.SOURCES:
+        raise HTTPException(404, "Нет такого источника")
+    return economy.snapshot(key)
 
 
 @app.get("/api/overview")
