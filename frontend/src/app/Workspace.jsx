@@ -412,7 +412,7 @@ function Setup({
         ]),
       ),
     };
-    launch({ horizon, rounds, models, snapshot, use_history: useHistory, compare_scan:compare&&scan?scan:null });
+    launch({ horizon, rounds, models, snapshot, use_history: useHistory, compare_scan:compare && scan && snapshot.price != null ? scan : null });
   }
   return (
     <form onSubmit={submit}>
@@ -517,11 +517,11 @@ function Setup({
             ) : (
               <p>
                 Для автозаполнения цен и индикаторов задайте
-                T_INVEST_SANDBOX_TOKEN на сервере. Остальные данные внесите
-                вручную.
+                T_INVEST_SANDBOX_TOKEN на сервере.
               </p>
             )}
             {quoteMessage}
+            <p>Показатели и новости необязательны. Без цены отчёт не попадёт в журнал прогнозов.</p>
             <div className="formgrid numbers">
               {Object.entries(activeFields).map(([k, title]) => (
                 <label key={k}>
@@ -532,7 +532,6 @@ function Setup({
                     readOnly={
                       pending && Object.keys(fields).slice(0, 6).includes(k)
                     }
-                    required={k !== "news_sentiment"}
                     placeholder={k === "news_sentiment" ? "Оценит агент" : ""}
                     value={values[k] ?? ""}
                     onChange={(e) => edit(k, e.target.value)}
@@ -543,7 +542,6 @@ function Setup({
             <label>
               Новости · по одной на строку
               <textarea
-                required
                 maxLength={16000}
                 value={values.news_items || ""}
                 onChange={(e) => edit("news_items", e.target.value)}

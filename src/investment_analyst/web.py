@@ -116,16 +116,16 @@ class Fields(BaseModel):
 
 class Snapshot(Fields):
     symbol: str = Field(pattern=r"^[A-Z0-9_-]{1,20}$")
-    price: float = Field(gt=0)
-    change_1m_pct: float
-    sma50: float = Field(gt=0)
-    sma200: float = Field(gt=0)
-    rsi14: float = Field(ge=0, le=100)
-    volume_ratio: float = Field(ge=0)
+    price: float | None = Field(default=None, gt=0)
+    change_1m_pct: float | None = None
+    sma50: float | None = Field(default=None, gt=0)
+    sma200: float | None = Field(default=None, gt=0)
+    rsi14: float | None = Field(default=None, ge=0, le=100)
+    volume_ratio: float | None = Field(default=None, ge=0)
     news_sentiment: float | None = Field(default=None, ge=-1, le=1)
-    news_items: list[str] = Field(min_length=1, max_length=50)
-    pe: float
-    sector_pe: float
+    news_items: list[str] = Field(default_factory=list, max_length=50)
+    pe: float | None = None
+    sector_pe: float | None = None
     revenue_growth_pct: float | None = None
     debt_to_equity: float | None = None
     operating_income_growth_pct: float | None = None
@@ -243,17 +243,13 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
 
     try:
         history = {}
-        if is_neo(snapshot.symbol) and not snapshot.news_items:
-            with lock:
-                job["total"] = (6+2*run.rounds if run.rounds else 5)-1
         if snapshot.market_context:
             context=json.loads(snapshot.market_context)
             if "IMOEX_20_sessions" not in context and context.get("strategy_votes"):
                 context["IMOEX_20_sessions"]=quant.index_context(today()-timedelta(days=1))
                 snapshot=replace(snapshot,market_context=paper.encode(context))
-            if context.get("IMOEX_20_sessions") or context.get("macro_headlines"):
-                with lock:
-                    job["total"]=(6+2*run.rounds if run.rounds else 5)+1
+        with lock:
+            job["total"] = len(LLMCoordinator.active_roles(snapshot)) + (3 + 2*run.rounds if run.rounds else 2)
         if run.use_history and snapshot.symbol != "DEMO":
             with ForecastMemory() as memory:
                 history = memory.track_record(snapshot.symbol, run.horizon)
@@ -284,7 +280,9 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                          financial_context=snapshot.financial_context, news=snapshot.news_items)
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
         warning = ""
-        if snapshot.symbol != "DEMO":
+        if snapshot.price is None:
+            warning = "Без начальной цены отчёт не сохраняется в журнале прогнозов."
+        elif snapshot.symbol != "DEMO":
             try:
                 with ForecastMemory() as memory:
                     report["forecast_id"] = memory.save(snapshot.price, result, execution=execution, horizon=run.horizon)
@@ -351,9 +349,6 @@ def checked_snapshot(source):
                 raise ValueError()
         except (ValueError, RecursionError):
             raise HTTPException(400,"Некорректные данные рынка")
-    if snapshot.operating_income_growth_pct is None and (
-            snapshot.revenue_growth_pct is None or snapshot.debt_to_equity is None):
-        raise HTTPException(400, "Укажите рост выручки и долг к капиталу или рост операционного дохода банка.")
     if not all(snapshot.news_items) or sum(map(len, snapshot.news_items)) > 16000:
         raise HTTPException(400, "Проверьте новости. Допустимо до 16 000 символов.")
     return snapshot
@@ -398,7 +393,7 @@ def start(run: Run):
     if run.snapshot and (run.snapshot.symbol == "DEMO" or is_neo(run.snapshot.symbol)):
         raise HTTPException(400,"Для неоактива выберите режим фьючерса")
     snapshot = checked_snapshot(run.snapshot) if run.snapshot else None
-    if run.compare_scan and (not snapshot or not run.rounds or not laboratory.candidate(run.compare_scan,snapshot.symbol)):
+    if run.compare_scan and (not snapshot or snapshot.price is None or not run.rounds or not laboratory.candidate(run.compare_scan,snapshot.symbol)):
         raise HTTPException(400,"Для сравнения нужен снимок с ценой и Z по этой акции и хотя бы один раунд")
     try:
         client = OpenRouterClient(models=OpenRouterModels(**run.models))

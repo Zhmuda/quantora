@@ -88,10 +88,10 @@ class LLMTests(unittest.TestCase):
         self.http.assert_not_called()
 
     def test_missing_data(self):
-        self.http.side_effect = [response(OP)]
-        result = self.team.evaluate(replace(demo_snapshot(), news_items=()))
-        self.assertEqual(result.signal, Signal.HOLD)
-        self.assertIn("news", result.thesis)
+        self.http.side_effect = [response(x) for x in (OP, OP, {"conflicts": []}, FINAL)]
+        result = self.team.evaluate(replace(demo_snapshot(), news_items=(), news_sentiment=None))
+        self.assertFalse(self.team.failed)
+        self.assertEqual([o.agent for o in result.opinions], ["technical", "fundamental"])
 
     def test_research(self):
         turn = dict(argument="A", evidence=["B"], invalidation="C")

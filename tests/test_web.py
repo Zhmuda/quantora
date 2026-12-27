@@ -118,6 +118,17 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.run_job()["state"], "error")
         self.assertEqual(self.router.call_count, 1)
 
+    def test_optional_snapshot(self):
+        job = self.run_job(snapshot={"symbol": "TEST"})
+        self.assertEqual(job["report"]["signal"], "HOLD")
+        self.router.assert_not_called()
+        job = self.run_job(snapshot={"symbol": "TEST", "revenue_growth_pct": 0}, rounds=0)
+        self.assertEqual(job["state"], "done")
+        self.assertNotIn("forecast_id", job["report"])
+        self.assertEqual(job["report"]["opinions"][0]["metrics"], {"revenue_growth_pct": 0})
+        for invalid in ({"price": 0}, {"rsi14": 101}):
+            self.assertEqual(self.client.post("/api/jobs", json={"snapshot": {"symbol": "TEST", **invalid}}).status_code, 422)
+
     def test_bank_without_sentiment(self):
         data = dict(asdict(demo_snapshot()), symbol="TEST", news_sentiment=None,
                     operating_income_growth_pct=7, revenue_growth_pct=None,

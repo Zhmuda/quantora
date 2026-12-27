@@ -18,12 +18,12 @@ class Signal(str, Enum):
 @dataclass(frozen=True)
 class MarketSnapshot:
     symbol: str
-    price: float
-    change_1m_pct: float
-    sma50: float
-    sma200: float
-    rsi14: float
-    volume_ratio: float
+    price: float | None = None
+    change_1m_pct: float | None = None
+    sma50: float | None = None
+    sma200: float | None = None
+    rsi14: float | None = None
+    volume_ratio: float | None = None
     news_sentiment: float | None = None  # -1 = negative, +1 = positive
     news_items: tuple[str, ...] = ()
     pe: float | None = None
