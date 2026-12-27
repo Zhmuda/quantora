@@ -13,18 +13,18 @@ test -s "$root/.env"
 compose config --quiet
 compose build backend
 compose pull postgres
-previous=$(readlink -f "$root/current" || true)
+previous=$(readlink -e "$root/current" || true)
+old_image=$(docker inspect -f '{{.Config.Image}}' quantora-backend-1)
+if [[ "$previous" == "$release" && "$old_image" == "quantora-release:$sha" ]]; then
+    curl -fsS http://127.0.0.1:8010/api/overview >/dev/null
+    exit 0
+fi
 backup="$root/backups/$(date -u +%Y%m%dT%H%M%SZ)-$sha"
 mkdir -p "$backup"
 chmod 700 "$root/backups" "$backup"
 cp /etc/nginx/sites-available/quantora-ai.duckdns.org "$backup/nginx"
 cp /var/www/quantora/index.html "$backup/index.html"
 cp "$root/compose.yaml" "$backup/legacy-compose.yaml"
-# Block new browser requests during draining, backup and replacement.
-sed -i '/server_name quantora-ai.duckdns.org;/a\    if (-f /opt/quantora/.local/deploying) { return 503; }' /etc/nginx/sites-available/quantora-ai.duckdns.org
-nginx -t
-systemctl reload nginx
-touch "$root/.local/deploying"
 switched=0
 rollback() {
     result=$?
@@ -44,6 +44,11 @@ rollback() {
     exit "$result"
 }
 trap rollback EXIT
+# Block new browser requests during draining, backup and replacement.
+sed -i '/server_name quantora-ai.duckdns.org;/a\    if (-f /opt/quantora/.local/deploying) { return 503; }' /etc/nginx/sites-available/quantora-ai.duckdns.org
+nginx -t
+systemctl reload nginx
+touch "$root/.local/deploying"
 # Current releases expose their status. For the first deployment inspect legacy jobs.
 python3 scripts/wait_idle.py
 docker stop quantora-backend-1
@@ -62,9 +67,14 @@ done
 install -m 644 "$release/frontend/dist/index.html" /var/www/quantora/index.html
 rm -f "$root/.local/deploying"
 curl --noproxy '*' -fsS --max-time 15 --resolve quantora-ai.duckdns.org:443:127.0.0.1 https://quantora-ai.duckdns.org/api/overview >/dev/null
+curl --noproxy '*' -fsS --max-time 15 --resolve quantora-ai.duckdns.org:443:127.0.0.1 https://quantora-ai.duckdns.org/ | cmp - "$release/frontend/dist/index.html"
+cp "$backup/nginx" /etc/nginx/sites-available/quantora-ai.duckdns.org
+nginx -t
+systemctl reload nginx
 ln -sfn "$release" "$root/current"
 switched=0
+trap - EXIT
 echo "Deployed $sha"
 # Delete only the backup and previous release belonging to this rollout.
-python3 "$release/scripts/clean_previous.py" "$sha" "$previous" "$backup"
+python3 "$release/scripts/clean_previous.py" "$sha" "$previous" "$backup" "$old_image"
 

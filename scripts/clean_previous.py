@@ -5,23 +5,33 @@ import subprocess
 import sys
 from pathlib import Path
 
-sha, previous, backup = sys.argv[1:]
-assert re.fullmatch(r"[0-9a-f]{40}", sha)
+sha, previous, backup, old_image = sys.argv[1:]
+if not re.fullmatch(r"[0-9a-f]{40}", sha):
+    raise SystemExit("Unsafe cleanup target")
 root = Path("/opt/quantora")
-assert (root / "current").resolve() == root / "releases" / sha
+if (root / "current").resolve() != root / "releases" / sha:
+    raise SystemExit("Unsafe cleanup target")
 running = subprocess.check_output(
     ["docker", "inspect", "-f", "{{.Config.Image}}", "quantora-backend-1"], text=True).strip()
-assert running == "quantora-release:" + sha
+if running != "quantora-release:" + sha:
+    raise SystemExit("Unsafe cleanup target")
 saved = Path(backup)
-assert saved.parent == root / "backups"
-assert re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-" + sha, saved.name)
-assert not saved.is_symlink()
-# The exit handler still needs nginx until it restores the original configuration.
-for item in saved.iterdir():
-    if item.name != "nginx" and item.is_file() and not item.is_symlink():
-        item.unlink()
+if saved.parent != root / "backups":
+    raise SystemExit("Unsafe cleanup target")
+if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-" + sha, saved.name):
+    raise SystemExit("Unsafe cleanup target")
+if saved.is_symlink():
+    raise SystemExit("Unsafe cleanup target")
 if previous:
     old = Path(previous)
-    if old.parent == root / "releases" and re.fullmatch(r"[0-9a-f]{40}", old.name) and old.name != sha and not old.is_symlink():
-        subprocess.run(["docker", "image", "rm", "quantora-release:" + old.name], check=True)
-        shutil.rmtree(old)
+    if (old.parent != root / "releases" or not re.fullmatch(r"[0-9a-f]{40}", old.name)
+            or old.name == sha or old.is_symlink() or old_image != "quantora-release:" + old.name):
+        raise SystemExit("Unexpected previous release")
+elif old_image not in ("quantora-backend", "quantora-backend:latest"):
+    raise SystemExit("Unknown legacy image")
+subprocess.run(["docker", "image", "rm", old_image], check=True)
+if previous:
+    shutil.rmtree(old)
+for name in ("nginx", "index.html", "legacy-compose.yaml", "sqlite.tar.gz", "postgres.dump"):
+    (saved / name).unlink(missing_ok=True)
+saved.rmdir()
