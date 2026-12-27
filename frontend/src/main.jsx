@@ -1,3 +1,4 @@
+import logo from "./quantora.svg?inline";
 import { Consensus } from "./features/assets/Insights";
 import { Moon, Sun, Compass, Lightbulb, FlaskConical, PanelLeft } from "lucide-react";
 import React, { useState } from "react";
@@ -192,6 +193,13 @@ function Report({ d }) {
         {d.execution.risk_block && <> · {d.execution.proposed} → HOLD. {d.execution.risk_block}</>}
         {d.risk?.severity === "high" && d.signal !== "HOLD" && <strong> · Высокий риск сохраняется</strong>}
       </p>}
+      {d.execution?.profile_signals?.balanced && <details>
+        <summary>Как меняется сигнал при другом профиле риска</summary>
+        {Object.entries(profiles).map(([key, label]) => <p key={key}>
+          {label}{key === d.execution.profile ? " · ваш выбор" : ""} — <b>{d.execution.profile_signals[key]}</b>
+        </p>)}
+        <small>Один анализ, три фильтра риска. В журнале учитывается выбранный профиль.</small>
+      </details>}
       {d.execution?.research?.length > 0 && <details open>
         <summary>Дополнительные проверки · {d.execution.research.length}</summary>
         {d.execution.research.map((r, i) => <div key={i} className="entry">
@@ -354,9 +362,7 @@ function App() {
       <header className={local ? "" : compact ? "rail compact" : "rail"}>
         <nav aria-label="Основные разделы">
           <button aria-label="Quantora" className="brand" onClick={() => go("assets")}>
-            <span>
-              <Activity />
-            </span>
+            <img src={logo} width="34" height="34" alt="" />
             <b>Quantora</b>
           </button>
           {!local && (

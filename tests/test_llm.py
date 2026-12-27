@@ -103,8 +103,7 @@ class LLMTests(unittest.TestCase):
             ("aggressive", "high", "critical", Signal.HOLD),
         ]:
             risk = dict(severity=severity, rationale="Риск", checks=["Цена"])
-            if quality:
-                risk["data_quality"] = quality
+            risk["data_quality"] = quality or "sufficient"
             self.http.side_effect = [response(x) for x in
                                      (OP, OP, OP, {"conflicts": []}, turn, turn, risk, FINAL)]
             team = LLMCoordinator(self.client, rounds=1, profile=profile)
@@ -115,7 +114,7 @@ class LLMTests(unittest.TestCase):
 
     def test_research(self):
         turn = dict(argument="A", evidence=["B"], invalidation="C")
-        risk = dict(severity="high", rationale="Риск", checks=["Проверка"])
+        risk = dict(severity="high", data_quality="sufficient", rationale="Риск", checks=["Проверка"])
         self.http.side_effect = [response(x) for x in
                                  (OP, OP, OP, {"conflicts": []}, turn, turn, turn, turn, risk, FINAL)]
         team = LLMCoordinator(self.client, rounds=2)
@@ -124,6 +123,8 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(result.signal, Signal.HOLD)
         self.assertEqual([t.side for t in result.debate], ["bull", "bear"] * 2)
         self.assertEqual(result.risk.severity, "high")
+        self.assertEqual(self.http.call_count, 10)
+        self.assertEqual(team.profile_signals, dict(conservative="HOLD", balanced="HOLD", aggressive="BUY"))
         def context(index):
             messages = json.loads(self.http.call_args_list[index].args[0].data)["messages"]
             return json.loads(messages[1]["content"])

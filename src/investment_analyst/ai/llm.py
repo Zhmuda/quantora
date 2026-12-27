@@ -230,6 +230,7 @@ class LLMCoordinator:
         self.research_log = []
         self.block = ""
         self.proposed = None
+        self.profile_signals = {}
         self.failed = False
         self.last_success = None
         debate = []
@@ -319,13 +320,12 @@ class LLMCoordinator:
                                        conflicts=[asdict(c) for c in conflicts])
                     context["research"] = self.research_log
                 role = "risk"
-                aggressive = self.profile == "aggressive"
                 assessment = self._ask(role, "Независимо оцени риск ошибки прогноза, качество "
                                        "данных и уязвимости обеих позиций. Укажи проверки. "
-                                       "При критической неопределённости выбери high. " +
-                                       ("Отдельно оцени data_quality: critical при ненадёжных или недостаточных данных, "
-                                        "sufficient при достаточных фактах, даже если актив волатилен." if aggressive else ""),
-                                       context, RISK_DETAIL if aggressive else RISK)
+                                       "При критической неопределённости выбери high. "
+                                       "Отдельно оцени data_quality: critical при ненадёжных или недостаточных данных, "
+                                        "sufficient при достаточных фактах, даже если актив волатилен.",
+                                       context, RISK_DETAIL)
                 if not assessment["checks"]:
                     raise ValueError("Не указаны проверки риска")
                 risk = RiskAssessment(assessment["severity"], assessment["rationale"],
@@ -349,18 +349,32 @@ class LLMCoordinator:
                                {**context, "score": score}, DECISION)
             signal = Signal(result["signal"])
             self.proposed = signal.value
-            if risk and signal != Signal.HOLD:
+            if risk:
                 support = sum(o.signal == signal and o.confidence > 0 for o in opinions)
-                if assessment.get("data_quality") == "critical":
-                    self.block = "Недостаточно надёжных данных."
-                elif any(c.severity == "high" for c in conflicts):
-                    self.block = "Осталось критическое противоречие."
-                elif self.profile == "conservative" and risk.severity != "low":
-                    self.block = "Консервативный профиль допускает только низкий риск."
-                elif risk.severity == "high" and self.profile != "aggressive":
-                    self.block = "Высокий риск превышает допустимый для профиля."
-                elif risk.severity == "high" and (support < 2 or signal.score * score < .5):
-                    self.block = "Для высокого риска нужны два подтверждения и оценка направления от 0,5."
+
+                def restriction(profile):
+                    if signal == Signal.HOLD:
+                        return ""
+                    if assessment["data_quality"] == "critical":
+                        return "Недостаточно надёжных данных."
+                    if any(c.severity == "high" for c in conflicts):
+                        return "Осталось критическое противоречие."
+                    if not result["confidence"] or signal.score * score < .25:
+                        return "Направление не подтверждено оценками аналитиков."
+                    if profile == "conservative" and risk.severity != "low":
+                        return "Консервативный профиль допускает только низкий риск."
+                    if risk.severity == "high":
+                        if profile != "aggressive":
+                            return "Высокий риск превышает допустимый для профиля."
+                        if support < 2 or signal.score * score < .5:
+                            return "Для высокого риска нужны два подтверждения и оценка направления от 0,5."
+                    return ""
+
+                for profile in ("conservative", "balanced", "aggressive"):
+                    reason = restriction(profile)
+                    self.profile_signals[profile] = "HOLD" if reason else signal.value
+                    if profile == self.profile:
+                        self.block = reason
                 if self.block:
                     return conclusion(snapshot.symbol, Signal.HOLD, 0, score, self.block + " " + risk.rationale,
                                       conflicts, tuple(result["required_checks"]) + risk.checks +

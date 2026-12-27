@@ -138,9 +138,19 @@ function Journal({ show, fail }) {
       }
     }
   }
+  const settled = data.forecasts.filter(f => f.final_price != null && f.profile_signals?.balanced);
   return (
     <>
       <h3>История прогнозов</h3>
+      {settled.length > 0 && <details>
+        <summary>Сравнение профилей по завершённым прогнозам · {settled.length}</summary>
+        {Object.entries(profiles).map(([key, label]) => {
+          const calls = settled.filter(f => f.profile_signals[key] !== "HOLD");
+          const hits = calls.filter(f => f.profile_signals[key] === "BUY" ? f.final_price > f.price : f.final_price < f.price);
+          return <p key={key}>{label} · верных направлений {hits.length} из {calls.length} · HOLD {settled.length - calls.length}</p>;
+        })}
+        <small>Учитываются только отчёты, где сохранены все три варианта. HOLD не входит в точность направления.</small>
+      </details>}
       <p>Высокий риск · {data.forecasts.filter(f => f.risk === "high").length} из {data.forecasts.filter(f => f.risk).length} с оценкой риска.
         {" "}Фильтр изменил сигнал на HOLD · {data.forecasts.filter(f => f.risk_block).length} из {data.forecasts.filter(f => f.risk && f.risk_block != null).length} с записью решения фильтра.</p>
       <div className="metrics">

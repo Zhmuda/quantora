@@ -21,7 +21,7 @@ def answer(model, messages, *, schema):
     if "argument" in fields:
         return dict(argument="Довод", evidence=["Цена"], invalidation="Падение")
     if "checks" in fields:
-        return dict(severity="low", checks=["Объём"], rationale="Данные есть")
+        return dict(severity="low", data_quality="sufficient", checks=["Объём"], rationale="Данные есть")
     if "conflicts" in fields:
         return dict(conflicts=[])
     if "thesis" in fields:
@@ -108,6 +108,8 @@ class WebTests(unittest.TestCase):
         self.run_job(snapshot=snapshot, rounds=2)
         latest = self.client.get("/api/history").json()["forecasts"][0]
         self.assertEqual(latest["risk"], "low")
+        self.assertEqual(latest["profile_signals"], dict(conservative="BUY", balanced="BUY", aggressive="BUY"))
+        self.assertEqual(len(self.client.get("/api/history").json()["forecasts"]), 2)
         self.assertNotIn("report", latest)
 
     def test_rejected(self):
