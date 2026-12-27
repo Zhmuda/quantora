@@ -2,7 +2,7 @@
 import { ui } from "./i18n.js";
 import logo from "./quantora.svg?inline";
 import { Consensus } from "./features/assets/Insights";
-import { Moon, Sun, Compass, Lightbulb, FlaskConical, Settings, PanelLeft } from "lucide-react";
+import { Moon, Sun, Building2, Compass, Lightbulb, FlaskConical, Settings, PanelLeft } from "lucide-react";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -385,6 +385,7 @@ function App() {
                   "Мои разборы",
                   ["assets", "company", "setup", "report", "history", "run"],
                 ],
+                ["companies", "Компании", ["companies"]],
                 ["ideas", "Поиск идей", ["ideas"]],
                 ["desk", "Рынок", ["desk", "strategies", "anomalies", "lab"]],
                 ["paper", "Практика", ["paper", "books", "backtest"]],
@@ -395,7 +396,7 @@ function App() {
                   aria-current={pages.includes(page) ? "page" : undefined}
                   onClick={() => go(key)}
                 >
-                  {React.createElement({assets: Compass, ideas: Lightbulb, desk: Newspaper, paper: FlaskConical}[key], {size:19})}
+                  {React.createElement({assets: Compass, companies: Building2, ideas: Lightbulb, desk: Newspaper, paper: FlaskConical}[key], {size:19})}
                   <span>{title}</span>
                 </button>
               ))}

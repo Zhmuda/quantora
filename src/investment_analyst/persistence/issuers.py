@@ -39,12 +39,19 @@ def save(symbol, name, source, snapshot, annual):
                            (symbol, year, revision - 3))
 
 
+def directory():
+    with feed.database() as db:
+        return [dict(row) for row in db.execute("SELECT symbol,name FROM issuers ORDER BY symbol")]
+
+
 def history(symbol):
     with feed.database() as db:
-        issuer = db.execute("SELECT symbol,name,source,checked FROM issuers WHERE symbol=?", (symbol,)).fetchone()
+        issuer = db.execute("SELECT symbol,name,source,checked,snapshot FROM issuers WHERE symbol=?", (symbol,)).fetchone()
         if not issuer:
             return None
         rows = db.execute("""SELECT year,revision,observed,payload FROM annual_reports
                              WHERE symbol=? ORDER BY year DESC,revision DESC""", (symbol,))
-        return dict(issuer, reports=[dict(year=r["year"], revision=r["revision"], observed=r["observed"],
+        issuer = dict(issuer)
+        report = json.loads(issuer.pop("snapshot"))["report"]
+        return dict(issuer, bank=report.get("bank", False), reports=[dict(year=r["year"], revision=r["revision"], observed=r["observed"],
                                           metrics=json.loads(r["payload"])) for r in rows])

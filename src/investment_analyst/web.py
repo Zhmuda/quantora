@@ -42,6 +42,7 @@ from investment_analyst.ai.llm import LLMCoordinator
 from investment_analyst.persistence.memory import ForecastMemory, today
 from investment_analyst.domain.models import MarketSnapshot
 from investment_analyst.ai.openrouter import OpenRouterClient, OpenRouterModels
+from investment_analyst.data import research as smartlab
 from investment_analyst.data.research import collect
 from investment_analyst.persistence import issuers
 from investment_analyst.analysis.backtest import backtest
@@ -264,6 +265,26 @@ def ideas(body: Watchlist):
     with ThreadPoolExecutor(max_workers=3) as pool:
         rows = list(pool.map(scan, universe))
     return sorted(rows, key=lambda r: ("score" not in r, -r.get("score", 0)))
+
+
+@app.get("/api/issuers")
+def issuer_directory():
+    return issuers.directory()
+
+
+@app.post("/api/issuers/{symbol}")
+def company_card(symbol: str):
+    symbol = symbol.upper()
+    if not re.fullmatch(r"[A-Z0-9_-]{1,20}", symbol) or is_neo(symbol):
+        raise HTTPException(400, "Проверьте тикер")
+    try:
+        smartlab.report(symbol)
+    except smartlab.ERRORS:
+        archive = issuers.history(symbol)
+        if archive:
+            return dict(archive, stale=True)
+        raise HTTPException(503, "Не удалось загрузить отчётность. Проверьте тикер или повторите позже.")
+    return issuer_history(symbol)
 
 
 @app.get("/api/issuers/{symbol}")

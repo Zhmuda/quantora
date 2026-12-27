@@ -1,0 +1,35 @@
+.issuers { font-variant-numeric:tabular-nums }
+.issuers form,.issuers button,.issuers .assetHead { display:flex; align-items:center; gap:12px }
+.issuers form { margin:20px 0 8px; flex-wrap:wrap }
+.issuers form input { flex:1 1 220px; min-width:0; padding:12px }
+.issuers .assetHead { flex-wrap:wrap; margin:20px 0 }
+.issuers .panel { margin:0 0 20px; padding:clamp(16px,3vw,32px) }
+.issuers :is(h1,h2) { margin:0; flex-wrap:wrap }
+.issuers p { color:var(--muted); max-width:74ch }
+.issuerList,.issuerChoices { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)) }
+.issuerList button,.issuerChoices button { background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:var(--radius); padding:20px; text-align:left }
+.issuerList svg { margin-left:auto; flex:none; color:var(--accent) }
+.issuerList button:hover,.issuerChoices button:hover { border-color:var(--control) }
+.issuerChoices { grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:20px }
+.issuerChoices button { align-items:flex-start; flex-direction:column; gap:4px; padding:12px; font-size:var(--small) }
+.issuerChoices b { font-size:1.25rem; margin-top:auto }
+.issuerChoices button[aria-pressed=true] { background:var(--tint); color:var(--accent); border-color:var(--accent) }
+.issuers figure { margin:20px 0; padding:16px; background:var(--base); border-radius:var(--radius) }
+.issuers figcaption { margin-bottom:12px; font-weight:800 }
+.issuerYear { display:grid; grid-template-columns:auto 1fr minmax(72px,15%); align-items:center; gap:12px; padding:4px 0 }
+.issuerYear b { text-align:right }
+.issuerYear div { position:relative; height:16px }
+.issuerYear div:before { content:""; position:absolute; left:50%; top:-4px; bottom:-4px; border-left:1px solid var(--control) }
+.issuerYear div span { position:absolute; left:50%; height:100%; background:var(--accent); border-radius:0 4px 4px 0 }
+.issuerYear div .negative { left:auto; right:50%; background:var(--red); border-radius:4px 0 0 4px }
+@media(max-width:740px) {
+  .issuerChoices { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .rail .sections button:last-child { grid-column:1/-1 }
+  .issuers form button { flex:1; justify-content:center }
+}
+
+.issuers .positive .issuerYear :is(div:before,span) { left:0 }
+.issuers .plot table { min-width:720px; width:100%; border-collapse:collapse; font-size:var(--small) }
+.issuers .plot :is(th,td) { padding:12px; text-align:right; white-space:nowrap; border-bottom:1px solid var(--line) }
+.issuers .plot :is(th,td):first-child { position:sticky; left:0; background:var(--surface); text-align:left }
+.workspace .issuers h2 { font-size:1.25rem }

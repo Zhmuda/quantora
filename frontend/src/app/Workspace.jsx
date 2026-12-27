@@ -2,6 +2,7 @@
 import { ui } from "../i18n.js";
 import Lab from "../features/lab/Lab";
 import Desk from "../features/news/Desk";
+import Companies from "../features/assets/Companies";
 import Assets from "../features/assets/Assets";
 import { Newspaper } from "lucide-react";
 import Paper from "../features/trading/Paper";
@@ -799,6 +800,9 @@ export default function Workspace({ show, page, go, config }) {
           <CheckCircle2 size={16} />
           {id ? "Ход анализа" : "Последний запуск"}
         </button>
+      )}
+      {page === "companies" && (
+        <Companies api={api} pick={symbol => { pick({symbol}); go("setup"); window.scrollTo(0, 0); }} />
       )}
       {["assets", "report", "company"].includes(page) && (
         <div hidden={page === "report"}>
