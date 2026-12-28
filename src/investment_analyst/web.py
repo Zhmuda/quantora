@@ -125,6 +125,8 @@ choices = list(dict.fromkeys([*defaults.values(), "openrouter/free", "liquid/lfm
                               *asdict(OpenRouterModels()).values()]))
 lock = Lock()
 jobs = {}
+analysis_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis")
+MAX_PENDING = 6
 
 
 @app.middleware("http")
@@ -221,6 +223,7 @@ class Candidate(Fields):
 class Run(Fields):
     profile: Literal["conservative", "balanced", "aggressive"] = "balanced"
     adaptive: bool = False
+    auto_collect: bool = False
     production: bool = False
     compare_scan: int | None = Field(default=None,gt=0)
     news_ids: list[int] | None = Field(default=None, max_length=12)
@@ -395,7 +398,7 @@ def investigate(snapshot, agent, cache, production):
                 return snapshot, source + " · источник недоступен"
             additions = {}
             if agent == "fundamental":
-                source = data["report_url"]
+                source = data["report_url"] + (" · " + str(data["fetched"]) if data.get("fetched") else "")
                 additions = {k: v for k, v in data["values"].items()
                              if k in ("pe", "sector_pe", "operating_income_growth_pct", "revenue_growth_pct",
                                       "debt_to_equity") and getattr(snapshot, k) is None}
@@ -456,8 +459,12 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
             return updated, source
 
         initial = []
-        if adaptive and not LLMCoordinator.active_roles(snapshot):
-            for agent in ("technical", "fundamental", "news", "macro"):
+        needs_data = adaptive and not LLMCoordinator.active_roles(snapshot)
+        if (run.auto_collect and run.snapshot) or needs_data:
+            sources = ["fundamental", "news", "macro"]
+            if snapshot.price is None:
+                sources.insert(0, "technical")
+            for agent in sources:
                 snapshot, source = lookup(snapshot, agent)
                 initial.append(dict(agent=agent, question="Поиск исходных данных", source=source, round=0))
         if snapshot.market_context:
@@ -472,7 +479,7 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                 history = memory.track_record(snapshot.symbol, run.horizon)
         team = LLMCoordinator(client, rounds=run.rounds, retry=True, progress=progress,
                               history=history, horizon=run.horizon, scenario=scenario,
-                              profile=run.profile, investigate=lookup if adaptive and not initial else None,
+                              profile=run.profile, investigate=lookup if adaptive and not needs_data else None,
                               retrieve=evidence.retrieve)
         result = team.evaluate(snapshot)
         snapshot = team.snapshot
@@ -499,7 +506,8 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                          profile_signals=team.profile_signals, risk_block=team.block, research=initial + team.research_log, comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
                          market_context=snapshot.market_context, models=asdict(client.models), events=job["events"],
                          financial_context=snapshot.financial_context, news=snapshot.news_items,
-                         report_evidence=team.report_evidence)
+                         report_evidence=team.report_evidence,
+                         checked_at=time.time(), has_price=snapshot.price is not None)
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
         warning = ""
         if job.get("_quota_day") and result.opinions:
@@ -601,6 +609,21 @@ def run_contract(job,client,run):
     execute(job,client,snapshot,run)
 
 
+def process_job(target, job, client, *args):
+    with lock:
+        waited = time.monotonic() - job.pop("_enqueued")
+    try:
+        if job["_quota_day"]:
+            metrics.record("wait", job["_owner"], elapsed=waited)
+            measured_run(target, job, client, *args)
+        else:
+            target(job, client, *args)
+    except Exception:
+        with lock:
+            if job["state"] == "running":
+                job.update(state="error", message="Ошибка обработки. Повторите анализ.")
+
+
 def measured_run(target, job, client, *args):
     start = time.monotonic()
     login = job["_owner"]
@@ -617,9 +640,9 @@ def measured_run(target, job, client, *args):
 def start(run: Run, request: Request):
     user = request.state.user
     if user["plan"] == "free" and (run.rounds > 2 or run.compare_scan or run.candidates):
-        raise HTTPException(403, "Для этого режима нужен Pro")
+        raise HTTPException(403, "Этот режим недоступен для вашего аккаунта")
     if run.models.keys() != defaults.keys() or not set(run.models.values()) <= set(model_choices(user)):
-        raise HTTPException(400, "Модель недоступна на этом тарифе")
+        raise HTTPException(400, "Эта модель недоступна")
     if run.candidates and (run.snapshot or not run.rounds or
                            len({c.symbol for c in run.candidates}) != len(run.candidates)):
         raise HTTPException(400, "Для очереди нужны уникальные тикеры и минимум один раунд")
@@ -639,8 +662,13 @@ def start(run: Run, request: Request):
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     with lock:
-        if paper_running or any(j["state"] == "running" for j in jobs.values()):
-            raise HTTPException(409, "Другой анализ ещё выполняется")
+        pending = [j for j in jobs.values() if j["state"] == "running"]
+        if paper_running:
+            raise HTTPException(409, "Выполняется эксперимент. Повторите позже.")
+        if any(j["_owner"] == owner.get() for j in pending):
+            raise HTTPException(409, "У вас уже есть запущенный анализ.")
+        if len(pending) >= MAX_PENDING:
+            raise HTTPException(429, "Очередь заполнена. Повторите позже.")
         # Only one job runs at a time. Charge a completed analysis to its start date.
         day = None
         if user["plan"] == "free":
@@ -648,7 +676,7 @@ def start(run: Run, request: Request):
             if not accounts.quota(user["login"], day)["remaining"]:
                 raise HTTPException(429, "Дневной лимит исчерпан. Обновление в 00:00 МСК.")
         if len(jobs) >= 12:
-            jobs.pop(next(iter(jobs)))
+            jobs.pop(next(k for k,j in jobs.items() if j["state"] != "running"))
         key = uuid4().hex
         job = jobs[key] = dict(state="running", symbol=snapshot.symbol if snapshot else (run.contract or "").upper(), events=[],
                                total=6 + 2*run.rounds if run.rounds else 5)
@@ -662,9 +690,8 @@ def start(run: Run, request: Request):
         job["_owner"] = owner.get()
         job["_quota_day"] = day.isoformat() if day else None
         context = copy_context()
-        if user["plan"] == "free":
-            target, args = measured_run, (target, *args)
-        Thread(target=context.run, args=(target, *args), daemon=True).start()
+        job["_enqueued"] = time.monotonic()
+        analysis_pool.submit(context.run, process_job, target, *args)
     return {"id": key}
 
 
@@ -674,7 +701,23 @@ def status(key: str):
         if key not in jobs or jobs[key].get("_owner") != owner.get():
             raise HTTPException(404, "Запуск не найден. Проверьте журнал.")
         job = jobs[key]
-        return deepcopy({k:v for k,v in job.items() if not k.startswith("_")})
+        data = deepcopy({k:v for k,v in job.items() if not k.startswith("_")})
+        if "_enqueued" in job:
+            data["ahead"] = [k for k,j in jobs.items() if j["state"] == "running"].index(key)
+        return data
+
+
+@app.post("/api/jobs/{key}/feedback")
+def feedback(key: str, useful: bool, request: Request):
+    with lock:
+        job = jobs.get(key)
+        if not job or job["_owner"] != owner.get() or job["state"] != "done" or not job.get("report", {}).get("opinions"):
+            raise HTTPException(404, "Отчёт не найден")
+        if job.get("_rated"):
+            return
+        job["_rated"] = True
+    if request.state.user["plan"] == "free":
+        metrics.record("helpful" if useful else "unhelpful", owner.get())
 
 
 @app.get("/api/history")

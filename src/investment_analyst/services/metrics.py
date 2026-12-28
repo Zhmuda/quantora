@@ -35,7 +35,7 @@ def summary():
     started, ready, active = set(), set(), set()
     delays = []
     counts = {}
-    duration = cost = missing = 0
+    duration = cost = missing = waiting = 0
     for row in rows:
         day, user, event = date.fromisoformat(row["day"]), row["login"], row["event"]
         if event == "register":
@@ -49,7 +49,10 @@ def summary():
         if day == today:
             cost += row["usd"]
             missing += row["missing"]
-        duration += row["seconds"]
+        if event == "wait":
+            waiting += row["seconds"]
+        else:
+            duration += row["seconds"]
         reg = registered.get(user)
         if event == "demo" or (reg and reg["day"] >= since.isoformat()):
             source = row["channel"] if event == "demo" else reg["channel"]
@@ -80,5 +83,6 @@ def summary():
     return dict(channels=channels, cohorts=cohorts, counts=counts,
                 active=len({u for d,u in active if d == today}),
                 first=median(delays) if delays else None, duration=duration/finished if finished else None,
+                wait=waiting/counts["wait"] if counts.get("wait") else None,
                 cost=cost, missing=missing, unit=cost/daily if daily and not missing else None,
                 budget=budget if 0 < budget < float("inf") else None, budget_alert=0 < budget <= cost, disk_alert=disk.free < disk.total * .15)

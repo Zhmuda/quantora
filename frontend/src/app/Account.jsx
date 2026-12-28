@@ -1,7 +1,7 @@
 /** @jsx ui */
 import { ui } from "../i18n.js";
 import React, { useState } from "react";
-import { ArrowRight, ChartNoAxesCombined, LockKeyhole, Newspaper, Scale, Sparkles, X } from "lucide-react";
+import { ArrowRight, ChartNoAxesCombined, Newspaper, Scale, Sparkles, X } from "lucide-react";
 import demo from "../sample-report.json";
 
 const referrer = document.referrer && new URL(document.referrer).hostname;
@@ -37,6 +37,7 @@ export function Account({ api, user, mode, close }) {
     try {
       await api("auth/" + (guest ? register ? "register?source=" + source : "login" : "logout"), body);
       sessionStorage.removeItem("trade.job");
+      if (guest && register) sessionStorage.setItem("trade.first", "1");
       localStorage.removeItem("trade.models");
       location.reload();
     } catch (err) {
@@ -68,24 +69,24 @@ export function Account({ api, user, mode, close }) {
   if (guest) return <dialog ref={dialog} onClose={close} aria-labelledby="auth-title" className="workspace account authBox">
     <button className="dismiss" onClick={close} aria-label="Закрыть"><X size={20}/></button>
     <h2 id="auth-title">{register ? "Бесплатный аккаунт" : "Вход в аккаунт"}</h2>
-    {register && <p>Тариф Free активируется сразу. Карта не нужна.</p>}
+    {register && <p>После регистрации доступны 3 анализа в день.</p>}
     {form}
   </dialog>;
   return <main className="workspace account">
     <section className="panel">
       <h1>Настройки</h1>
-      <p><b>{user.login}</b> · {user.plan.toUpperCase()}</p>
+      <p><b>{user.login}</b></p>
       <Language/>
       {form}
     </section>
-    <Plans/>
+    <DailyLimit/>
   </main>;
 }
 
-function Plans() {
-  return <section className="plans">
-    <div><h3>Free</h3><p>3 анализа в день, личная история и до двух раундов обсуждения.</p></div>
-    <div><h3><LockKeyhole size={18}/> Pro <small>Скоро</small></h3><p>Расширенный выбор моделей, глубокий анализ и сравнение нескольких акций.</p></div>
+function DailyLimit() {
+  return <section className="panel">
+    <h3>Три анализа в день</h3>
+    <p>Лимит обновляется в 00:00 МСК. Учитываем только успешные анализы. Сохранённые отчёты можно перечитывать без ограничений.</p>
   </section>;
 }
 
@@ -146,7 +147,7 @@ export function Landing({ show, openAuth }) {
       </div>
       <Preview show={show}/>
     </section>
-    <Plans/>
+    <DailyLimit/>
     <div className="workspace languageRow"><Language/></div>
   </main>;
 }

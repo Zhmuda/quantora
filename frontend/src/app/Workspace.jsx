@@ -437,14 +437,19 @@ function Setup({
         ]),
       ),
     };
-    launch({ horizon, rounds, models, snapshot, profile, adaptive: rounds >= 2, production: prod, use_history: useHistory, compare_scan:compare && scan && snapshot.price != null ? scan : null });
+    launch({ horizon, rounds, models, snapshot, profile, auto_collect: !research, adaptive: rounds >= 2, production: prod, use_history: useHistory, compare_scan:compare && scan && snapshot.price != null ? scan : null });
   }
   return (
     <form onSubmit={submit}>
       <h3>Новый анализ</h3>
-      <small>{config.user.login} · {config.user.plan.toUpperCase()}</small>
+      <p>Выберите компанию или введите тикер. При запуске проверим новости и отчётность. Показатели можно заполнить вручную.</p>
+      <div className="tools">
+        {[["SBER","Сбербанк"],["GAZP","Газпром"],["LKOH","Лукойл"]].map(([code,name]) =>
+          <button key={code} type="button" disabled={busy || loading} aria-pressed={values.symbol === code}
+            onClick={() => ticker(code)}>{name} · {code}</button>)}
+      </div>
       {config.user.quota && <p role="status">Осталось анализов сегодня{" "}
-        <b>{config.user.quota.remaining} / {config.user.quota.limit}</b>{" "}· Обновление в 00:00 МСК</p>}
+        <b>{config.user.quota.remaining} / {config.user.quota.limit}</b>{" "}· Обновление в 00:00 МСК. При ошибке лимит не расходуется.</p>}
       <fieldset disabled={busy || loading}>
         <div className="formgrid">
           <label>
@@ -464,7 +469,7 @@ function Setup({
               <option value={0}>Быстрый · без оценки риска</option>
               <option value={1}>Короткий · 1 раунд</option>
               <option value={2}>Стандартный · 2 раунда</option>
-              <option value={3} disabled={config.user.plan === "free"}>Глубокий · 3 раунда · Pro</option>
+              {config.user.plan !== "free" && <option value={3}>Глубокий · 3 раунда</option>}
             </select>
           </label>
           {rounds > 0 && <label>
@@ -517,6 +522,9 @@ function Setup({
           </div>
         ) : (
           <>
+            {quoteMessage}
+            <details>
+            <summary>Проверить и дополнить данные вручную</summary>
             <button
               className="secondary"
               type="button"
@@ -561,7 +569,6 @@ function Setup({
                 T_INVEST_SANDBOX_TOKEN на сервере.
               </p>
             )}
-            {quoteMessage}
             <p>Показатели и новости необязательны. Без цены отчёт не попадёт в журнал прогнозов.</p>
             <div className="formgrid numbers">
               {Object.entries(activeFields).map(([k, title]) => (
@@ -588,6 +595,8 @@ function Setup({
                 onChange={(e) => edit("news_items", e.target.value)}
               />
             </label>
+            </details>
+            {!values.price && !pending && <p>Без цены анализ доступен, но прогноз не сохранится в журнале.</p>}
           </>
         )}
         <details className="agentSettings">
@@ -704,6 +713,8 @@ export default function Workspace({ show, page, go, config }) {
   useEffect(() => {
 
     if (id) go("run");
+    else if (sessionStorage.getItem("trade.first")) go("setup");
+    sessionStorage.removeItem("trade.first");
   }, []);
   useEffect(() => {
     if (!id) return;
@@ -719,7 +730,7 @@ export default function Workspace({ show, page, go, config }) {
           sessionStorage.removeItem("trade.job");
           track(null);
           if (d.state === "done" && !d.queue) {
-            show(d.report);
+            show({...d.report, feedbackId: config.user.plan === "free" && d.report.opinions?.length ? id : null});
             api("jobs/" + id + "/opened", {}).catch(() => {});
             warn(d.message);
           }
@@ -879,7 +890,7 @@ export default function Workspace({ show, page, go, config }) {
         <section className="panel" aria-live="polite">
           <h3>
             {job?.symbol} ·{" "}
-            {job?.state === "error"
+            {job?.ahead > 0 ? <>В очереди · впереди {job.ahead}</> : job?.state === "error"
               ? "Анализ остановлен"
               : job?.state === "done"
                 ? "Обработка завершена"
@@ -913,7 +924,8 @@ export default function Workspace({ show, page, go, config }) {
               ))}
             </>
           )}
-          {job && !job.queue && (
+          {job?.ahead > 0 && <p>Анализ начнётся автоматически. Можно перейти в другой раздел.</p>}
+          {job && !job.queue && !job.ahead && (
             <>
               <div className="milestone">
                 <span className="badge">Пройдено этапов · {done} из {job.total}</span>
@@ -924,7 +936,7 @@ export default function Workspace({ show, page, go, config }) {
             </>
           )}
           {!id && (
-            <button onClick={() => go("setup")}>Вернуться к настройкам</button>
+            <button onClick={() => go("setup")}>{job?.state === "error" ? "Повторить с теми же настройками" : "Вернуться к настройкам"}</button>
           )}
         </section>
       )}

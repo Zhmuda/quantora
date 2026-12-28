@@ -96,6 +96,26 @@ function Turn({ t }) {
     </article>
   );
 }
+function Feedback({ id }) {
+  const [state, setState] = useState("");
+  async function rate(useful) {
+    setState("pending");
+    try {
+      await api("jobs/" + id + "/feedback?useful=" + useful, {});
+      setState("saved");
+    } catch {
+      setState("error");
+    }
+  }
+  if (state === "saved") return <p role="status">Спасибо за отзыв!</p>;
+  return <div className="tools">
+    <strong>Отчёт помог разобраться в компании?</strong>
+    <button disabled={state === "pending"} onClick={() => rate(true)}>Да</button>
+    <button disabled={state === "pending"} onClick={() => rate(false)}>Нет</button>
+    {state === "error" && <span role="alert">Не удалось записать отзыв.</span>}
+  </div>;
+}
+
 function Report({ d }) {
   const [round, setRound] = useState(1);
   const rounds = d.debate?.length / 2 || 0;
@@ -194,6 +214,21 @@ function Report({ d }) {
           <Check size={15} /> Анализ завершён
         </div>
       </section>
+      {d.execution?.checked_at && <section className="panel">
+        <h3>Коротко о результате</h3>
+        <small>Анализ от {new Date(d.execution.checked_at * 1000).toLocaleString(document.documentElement.lang)}</small>
+        <p>{d.thesis}</p>
+        {d.debate?.slice(-2).map(t => <p key={t.side}><b>{t.side === "bull" ? "За рост" : "За снижение"}</b> · {t.argument}</p>)}
+        {d.risk && <p><b>Риск</b> · {d.risk.rationale}</p>}
+        {d.debate?.slice(-2).some(t => t.invalidation) && <details>
+          <summary>Когда пересмотреть прогноз</summary>
+          {list(d.debate.slice(-2).map(t => t.invalidation).filter(Boolean))}
+        </details>}
+        {d.required_checks?.length > 0 && <><b>Что проверить перед решением</b>{list(d.required_checks)}</>}
+        {!d.execution.has_price && <p>Нет начальной цены. Прогноз не сохранён в журнале.</p>}
+        {!d.execution.news?.length && <p>Нет новостей для оценки.</p>}
+        {d.feedbackId && <Feedback id={d.feedbackId}/>}
+      </section>}
       {d.execution?.profile && <p>Профиль риска · {profiles[d.execution.profile]}
         {d.execution.risk_block && <> · {d.execution.proposed} → HOLD. {d.execution.risk_block}</>}
         {d.risk?.severity === "high" && d.signal !== "HOLD" && <strong> · Высокий риск сохраняется</strong>}

@@ -158,7 +158,7 @@ export default function Ideas({
             ))}
           </div>
           {!filtered.length && <p>Подходящих идей в списке нет.</p>}
-          {best.length > 0 && (
+          {best.length > 0 && config.user.plan !== "free" && (
             <div className="leaders">
               <div className="line">
                 <label>
@@ -176,7 +176,7 @@ export default function Ideas({
                 <button
                   type="button"
                   className="primary"
-                  disabled={!config.ready || blocked || config.user.plan === "free"} title="Pro"
+                  disabled={!config.ready || blocked}
                   onClick={() =>
                     launch({
                       candidates: best.map(({ symbol, side }) => ({

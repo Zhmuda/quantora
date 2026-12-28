@@ -103,7 +103,8 @@ function ProductMetrics({api, password, run}) {
     <p>От регистрации до первого открытия · медиана {fmt(data.first)} с</p>
     <h3>Все бесплатные аккаунты · 30 дней</h3>
     <p>Запуски — {counts.start || 0} · Успешные — {counts.done || 0} · Без результата — {counts.error || 0} · Открытия из истории — {counts.history || 0}</p>
-    <p>Среднее время обработки — {fmt(data.duration)} с</p>
+    <p>Среднее ожидание в очереди — {fmt(data.wait)} с · Обработка — {fmt(data.duration)} с</p>
+    <p>Отчёт помог разобраться — {counts.helpful || 0} · Не помог — {counts.unhelpful || 0}</p>
     <h3>Возвраты по дате регистрации</h3>
     <p>Доля пользователей, вернувшихся именно в указанный день. Прочерк означает, что день ещё не закончился.</p>
     <div style={{overflowX:"auto"}}><table>

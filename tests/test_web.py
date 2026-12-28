@@ -122,6 +122,50 @@ class WebTests(unittest.TestCase):
             time.sleep(.01)
         self.assertEqual(data["channels"]["direct"],dict(demo=0,register=1,start=1,done=1,open=1))
         self.assertEqual(data["counts"]["open"],1)
+        for _ in range(2):
+            self.assertEqual(self.client.post(f"/api/jobs/{key}/feedback?useful=true").status_code,200)
+        self.assertEqual(web.metrics.summary()["counts"]["helpful"],1)
+
+    def test_user_queue(self):
+        from threading import Event
+        release = Event()
+        entered = Event()
+        order = []
+        def run(job, *args):
+            order.append(web.owner.get())
+            entered.set()
+            release.wait(4)
+            job.update(state="error", message="test")
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        def start():
+            return self.client.post("/api/jobs",json={"snapshot":{"symbol":"TEST","pe":9}})
+        with patch.object(web, "execute", side_effect=run):
+            try:
+                self.client.post("/api/auth/register",json=dict(login="first_user",password="test password"))
+                first = start().json()["id"]
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(start().status_code,409)
+                self.client.post("/api/auth/register",json=dict(login="second_user",password="test password"))
+                second = start().json()["id"]
+                self.assertEqual(self.client.get("/api/jobs/"+first).status_code,404)
+                self.assertEqual(self.client.get("/api/jobs/"+second).json()["ahead"],1)
+                self.assertEqual(order,["first_user"])
+            finally:
+                release.set()
+                web.analysis_pool.submit(lambda: None).result(timeout=3)
+        self.assertEqual(order,["first_user","second_user"])
+        self.assertEqual(self.client.get("/api/config").json()["user"]["quota"]["remaining"],3)
+        self.assertEqual(web.metrics.summary()["counts"]["wait"],2)
+
+    def test_auto_sources_keep_manual_pe(self):
+        data = dict(values={"pe": 9, "sector_pe": 12}, report_url="https://smart-lab.ru/",
+                    report=None, news=[], macro=[])
+        with patch.object(web, "collect", return_value=data) as source:
+            job = self.run_job(snapshot=dict(symbol="TEST", price=100, pe=7), auto_collect=True)
+        source.assert_called_once_with("TEST")
+        self.assertEqual(job["state"], "done")
+        self.assertIn({"pe":7, "sector_pe":12},[r["metrics"] for r in job["report"]["opinions"]])
 
     def test_daily_limit(self):
         from datetime import date
