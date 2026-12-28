@@ -97,9 +97,9 @@ function Preview({ show }) {
   const pct = 100 * (prices[day] / prices[0] - 1);
   const fmt = (n, digits) => n.toLocaleString(document.documentElement.lang, {minimumFractionDigits:digits,maximumFractionDigits:digits});
   return <section className="preview" aria-label="Пример анализа">
-    <div className="demoTop"><b>DEMO</b><span>Учебные данные</span><strong>HOLD</strong></div>
+    <div className="demoTop"><span>DEMO · Учебные данные</span><strong>HOLD · Держать</strong></div>
     <div className="demoPrice"><b>{fmt(prices[day], 2)} $</b>
-      <span style={{color:pct < 0 ? "var(--red)" : "var(--green)"}}>{pct >= 0 ? "+" : ""}{fmt(pct,1)}%</span>
+      <span className={pct < 0 ? "loss" : ""}>{pct >= 0 ? "+" : ""}{fmt(pct,1)}%</span>
       <small>День {day+1} / 30</small>
     </div>
     <svg viewBox="0 0 480 154" className="demoPlot" role="img" aria-label="Динамика цены за месяц"
@@ -110,7 +110,7 @@ function Preview({ show }) {
       <defs><linearGradient id="demoWash" x2="0" y2="1"><stop stopColor="currentColor" stopOpacity=".26"/><stop offset="1" stopColor="currentColor" stopOpacity="0"/></linearGradient></defs>
       {[20,60,100,140].map(h => <path key={h} d={"M10 "+h+"h460"} stroke="var(--line)" strokeDasharray="4 5"/>)}
       <polygon points={"10,154 "+line+" 470,154"} fill="url(#demoWash)"/>
-      <polyline points={line} stroke="currentColor" strokeWidth="3.5" strokeLinejoin="round" fill="none"/>
+      <polyline points={line} stroke="currentColor" strokeWidth="3" strokeLinejoin="round" fill="none"/>
       <path d={"M"+x(day)+" 8V150"} stroke="currentColor" strokeDasharray="3 4"/>
       <circle cx={x(day)} cy={y(prices[day])} r="9" fill="currentColor" opacity=".2"/>
       <circle cx={x(day)} cy={y(prices[day])} r="5" fill="currentColor"/>
