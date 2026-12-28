@@ -76,9 +76,11 @@ def consume(login, day):
         changed = db.execute("""INSERT INTO daily_analysis(login,day,used) VALUES(?,?,1)
             ON CONFLICT(login) DO UPDATE SET day=excluded.day,
             used=CASE WHEN daily_analysis.day=excluded.day THEN daily_analysis.used+1 ELSE 1 END
-            WHERE daily_analysis.day<>excluded.day OR daily_analysis.used<?""",
+            WHERE daily_analysis.day<excluded.day
+               OR (daily_analysis.day=excluded.day AND daily_analysis.used<?)""",
             (login, day, FREE_LIMIT))
-        if not changed.rowcount:
+        # Yesterday's slower job must not reset today's counter.
+        if not changed.rowcount and db.execute("SELECT day FROM daily_analysis WHERE login=?", (login,)).fetchone()[0] <= day:
             raise ValueError("Дневной лимит исчерпан")
 
 

@@ -687,6 +687,10 @@ export default function Workspace({ show, page, go, config }) {
     [rounds, choose] = useState(2),
     [useHistory, remember] = useState(true);
   const [candidate, pick] = useState(null);
+  const [ids, track] = useState(() => (sessionStorage.getItem("trade.job") || "").split(",").filter(Boolean));
+  const [jobs, setJobs] = useState({});
+  const pending = ids.filter(id => !jobs[id] || jobs[id].state === "running").length;
+  const capacity = config.user.plan === "free" ? 2 : 1;
   const [quota, setQuota] = useState(config.user.quota);
   useEffect(() => {
     if (page !== "setup" || !quota) return;
@@ -704,63 +708,70 @@ export default function Workspace({ show, page, go, config }) {
       window.removeEventListener("focus", refresh);
       clearTimeout(timer);
     };
-  }, [page, quota?.reset, config.user.login]);
+  }, [page, quota?.reset, config.user.login, pending]);
   const [error, warn] = useState(""),
-    [job, set] = useState(),
-    [id, track] = useState(() => sessionStorage.getItem("trade.job")),
     [busy, block] = useState(false);
   const fail = (e) => warn(e.message);
+  const full = pending >= capacity;
   useEffect(() => {
-
-    if (id) go("run");
+    if (ids.length) go("run");
     else if (sessionStorage.getItem("trade.first")) go("setup");
     sessionStorage.removeItem("trade.first");
   }, []);
   useEffect(() => {
-    if (!id) return;
-    let stop = false,
-      timer;
-    async function poll() {
+    if (ids.length) sessionStorage.setItem("trade.job", ids.join(","));
+    else sessionStorage.removeItem("trade.job");
+  }, [ids]);
+  function dismiss(id) {
+    track(current => current.filter(key => key !== id));
+    setJobs(current => {
+      const next = {...current};
+      delete next[id];
+      return next;
+    });
+  }
+  function openResult(id, d) {
+    show({...d.report, feedbackId: config.user.plan === "free" && d.report.opinions?.length ? id : null});
+    api("jobs/" + id + "/opened", {}).catch(() => {});
+    warn(d.message);
+    dismiss(id);
+  }
+  useEffect(() => {
+    let stop = false;
+    const timers = new Map();
+    async function poll(id) {
       try {
         const d = await api("jobs/" + id);
         if (stop) return;
-        set(d);
-        warn("");
+        setJobs(current => ({...current, [id]:d}));
         if (d.state !== "running") {
-          sessionStorage.removeItem("trade.job");
-          track(null);
-          if (d.state === "done" && !d.queue) {
-            show({...d.report, feedbackId: config.user.plan === "free" && d.report.opinions?.length ? id : null});
-            api("jobs/" + id + "/opened", {}).catch(() => {});
-            warn(d.message);
-          }
+          if (d.state === "done" && !d.queue && ids.length === 1 && page === "run")
+            openResult(id, d);
           return;
         }
       } catch (e) {
         if (stop) return;
         fail(e);
         if (e.message.includes("не найден")) {
-          sessionStorage.removeItem("trade.job");
-          track(null);
+          dismiss(id);
           return;
         }
       }
-      timer = setTimeout(poll, 1200);
+      timers.set(id, setTimeout(() => poll(id), 1200));
     }
-    poll();
+    for (const id of ids)
+      if (!jobs[id] || jobs[id].state === "running") poll(id);
     return () => {
       stop = true;
-      clearTimeout(timer);
+      timers.forEach(timer => clearTimeout(timer));
     };
-  }, [id]);
+  }, [ids, page]);
   async function launch(body) {
     block(true);
     warn("");
     try {
       const d = await api("jobs", body);
-      sessionStorage.setItem("trade.job", d.id);
-      set(null);
-      track(d.id);
+      track(current => [...current.filter(id => !jobs[id] || jobs[id].state !== "error"), d.id]);
       go("run");
       window.scrollTo(0, 0);
     } catch (e) {
@@ -769,7 +780,6 @@ export default function Workspace({ show, page, go, config }) {
       block(false);
     }
   }
-  const done = job?.events.filter((e) => e.state === "done").length || 0;
   return (
     <div className="workspace">
       {(["desk", "economy", "strategies", "anomalies", "lab"].includes(page) ||
@@ -810,10 +820,10 @@ export default function Workspace({ show, page, go, config }) {
           ))}
         </div>
       )}
-      {page !== "run" && (id || job?.queue || job?.state === "error") && (
+      {page !== "run" && ids.length > 0 && (
         <button className="joblink" onClick={() => go("run")}>
           <CheckCircle2 size={16} />
-          {id ? "Ход анализа" : "Последний запуск"}
+          {pending ? "Ход анализа" : "Результаты"} · {ids.length}
         </button>
       )}
       {page === "economy" && <Economy api={api}/>}
@@ -844,7 +854,7 @@ export default function Workspace({ show, page, go, config }) {
             candidate={candidate}
             config={{...config, user: {...config.user, quota}}}
             launch={launch}
-            busy={busy || !!id}
+            busy={busy || full}
             fail={fail}
           />
         </section>
@@ -853,7 +863,7 @@ export default function Workspace({ show, page, go, config }) {
         <div hidden={page !== "ideas"}>
           <Ideas
             {...{ horizon, changeHorizon, rounds, useHistory }}
-            blocked={busy || !!id}
+            blocked={busy || full}
             launch={(body) => {
               const saved = JSON.parse(localStorage.getItem("trade.models") || "null");
               const models = Object.values(saved || {}).every(m => config.choices.includes(m)) ? saved : null;
@@ -886,8 +896,14 @@ export default function Workspace({ show, page, go, config }) {
           <Journal show={show} fail={fail} />
         </section>
       )}
-      {page === "run" && (
-        <section className="panel" aria-live="polite">
+      {page === "run" && !full && (
+        <button disabled={busy} onClick={() => go("setup")}>Новый анализ</button>
+      )}
+      {page === "run" && ids.map(id => {
+        const job = jobs[id];
+        if (!job) return <p key={id}>Загрузка…</p>;
+        const done = job.events.filter(e => e.state === "done").length;
+        return <section key={id} className="panel" aria-live="polite">
           <h3>
             {job?.symbol} ·{" "}
             {job?.ahead > 0 ? <>В очереди · впереди {job.ahead}</> : job?.state === "error"
@@ -935,11 +951,11 @@ export default function Workspace({ show, page, go, config }) {
               <p>{job.message}</p>
             </>
           )}
-          {!id && (
-            <button onClick={() => go("setup")}>{job?.state === "error" ? "Повторить с теми же настройками" : "Вернуться к настройкам"}</button>
-          )}
-        </section>
-      )}
+          {job.state === "done" && job.report &&
+            <button className="primary" onClick={() => openResult(id, job)}>Открыть отчёт</button>}
+          {job.state !== "running" && <button onClick={() => dismiss(id)}>Закрыть</button>}
+        </section>;
+      })}
     </div>
   );
 }

@@ -125,8 +125,10 @@ choices = list(dict.fromkeys([*defaults.values(), "openrouter/free", "liquid/lfm
                               *asdict(OpenRouterModels()).values()]))
 lock = Lock()
 jobs = {}
-analysis_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis")
+MAX_PARALLEL = 2
+analysis_pool = ThreadPoolExecutor(max_workers=MAX_PARALLEL, thread_name_prefix="analysis")
 MAX_PENDING = 6
+FREE_PARALLEL = 2
 
 
 @app.middleware("http")
@@ -185,7 +187,12 @@ def opened(key: str, request: Request):
 def config(request: Request):
     user = request.state.user
     if user["plan"] == "free":
-        user["quota"] = accounts.quota(user["login"])
+        day = accounts.quota_day()
+        with lock:
+            quota = accounts.quota(user["login"], day)
+            reserved = sum(j["_owner"] == user["login"] and j["state"] == "running"
+                           and j["_quota_day"] == day.isoformat() for j in jobs.values())
+            user["quota"] = dict(quota, remaining=max(0, quota["remaining"] - reserved))
     return configuration(user)
 
 
@@ -511,7 +518,9 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
         report = dict(asdict(result), execution=execution, horizon=run.horizon)
         warning = ""
         if job.get("_quota_day") and result.opinions:
-            accounts.consume(owner.get(), job["_quota_day"])
+            with lock:
+                accounts.consume(owner.get(), job["_quota_day"])
+                job["_quota_day"] = None
         if snapshot.price is None:
             warning = "Без начальной цены отчёт не сохраняется в журнале прогнозов."
         elif snapshot.symbol != "DEMO":
@@ -665,15 +674,19 @@ def start(run: Run, request: Request):
         pending = [j for j in jobs.values() if j["state"] == "running"]
         if paper_running:
             raise HTTPException(409, "Выполняется эксперимент. Повторите позже.")
-        if any(j["_owner"] == owner.get() for j in pending):
-            raise HTTPException(409, "У вас уже есть запущенный анализ.")
+        mine = [j for j in pending if j["_owner"] == owner.get()]
+        if len(mine) >= (FREE_PARALLEL if user["plan"] == "free" else 1):
+            raise HTTPException(409, "Достигнут лимит одновременных анализов.")
         if len(pending) >= MAX_PENDING:
             raise HTTPException(429, "Очередь заполнена. Повторите позже.")
-        # Only one job runs at a time. Charge a completed analysis to its start date.
+        # Pending jobs reserve quota for their submission date, including time in the queue.
         day = None
         if user["plan"] == "free":
             day = accounts.quota_day()
-            if not accounts.quota(user["login"], day)["remaining"]:
+            remaining = accounts.quota(user["login"], day)["remaining"]
+            if remaining and remaining <= sum(j["_quota_day"] == day.isoformat() for j in mine):
+                raise HTTPException(429, "Оставшийся анализ уже запущен. Дождитесь результата.")
+            if not remaining:
                 raise HTTPException(429, "Дневной лимит исчерпан. Обновление в 00:00 МСК.")
         if len(jobs) >= 12:
             jobs.pop(next(k for k,j in jobs.items() if j["state"] != "running"))

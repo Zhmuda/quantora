@@ -128,35 +128,52 @@ class WebTests(unittest.TestCase):
 
     def test_user_queue(self):
         from threading import Event
+        from concurrent.futures import ThreadPoolExecutor
         release = Event()
-        entered = Event()
-        order = []
+        users = ["FIRST", "SECOND", "THIRD"]
+        entered = {name: Event() for name in users}
+
         def run(job, *args):
-            order.append(web.owner.get())
-            entered.set()
-            release.wait(4)
+            entered[job["symbol"]].set()
+            release.wait(10)
             job.update(state="error", message="test")
+
         self.client.cookies.clear()
         self.client.headers.pop("x-admin-password")
-        def start():
-            return self.client.post("/api/jobs",json={"snapshot":{"symbol":"TEST","pe":9}})
-        with patch.object(web, "execute", side_effect=run):
+
+        def signup(name):
+            response = self.client.post("/api/auth/register", json=dict(login=name,password="test password"))
+            self.assertEqual(response.status_code, 200)
+
+        def start(index):
+            return self.client.post("/api/jobs",json={"snapshot":{"symbol":users[index],"pe":9}})
+
+        with ThreadPoolExecutor(max_workers=web.MAX_PARALLEL) as pool, patch.object(web, "analysis_pool", pool), patch.object(web, "execute", side_effect=run):
             try:
-                self.client.post("/api/auth/register",json=dict(login="first_user",password="test password"))
-                first = start().json()["id"]
-                self.assertTrue(entered.wait(2))
-                self.assertEqual(start().status_code,409)
-                self.client.post("/api/auth/register",json=dict(login="second_user",password="test password"))
-                second = start().json()["id"]
+                signup(users[0])
+                first = start(0).json()["id"]
+                self.assertTrue(entered[users[0]].wait(2))
+                second = start(1).json()["id"]
+                self.assertTrue(entered[users[1]].wait(2))
+                self.assertNotIn("ahead", self.client.get("/api/jobs/"+second).json())
+                self.assertEqual(start(2).status_code,409)
+                signup(users[2])
                 self.assertEqual(self.client.get("/api/jobs/"+first).status_code,404)
-                self.assertEqual(self.client.get("/api/jobs/"+second).json()["ahead"],1)
-                self.assertEqual(order,["first_user"])
+                today = web.accounts.quota_day().isoformat()
+                for _ in range(2):
+                    web.accounts.consume("third", today)
+                third = start(2).json()["id"]
+                self.assertEqual(self.client.get("/api/config").json()["user"]["quota"]["remaining"],0)
+                self.assertEqual(start(0).status_code,429)
+                self.assertEqual(self.client.get("/api/jobs/"+third).json()["ahead"],2)
+                self.assertFalse(entered[users[2]].is_set())
             finally:
                 release.set()
-                web.analysis_pool.submit(lambda: None).result(timeout=3)
-        self.assertEqual(order,["first_user","second_user"])
-        self.assertEqual(self.client.get("/api/config").json()["user"]["quota"]["remaining"],3)
-        self.assertEqual(web.metrics.summary()["counts"]["wait"],2)
+                pool.shutdown(wait=True)
+        self.assertTrue(entered[users[2]].is_set())
+        web.accounts.consume("third", "2000-01-01")
+        self.assertEqual(self.client.get("/api/config").json()["user"]["quota"]["remaining"],1)
+        self.assertEqual(web.metrics.summary()["counts"]["wait"],3)
 
     def test_auto_sources_keep_manual_pe(self):
         data = dict(values={"pe": 9, "sector_pe": 12}, report_url="https://smart-lab.ru/",
