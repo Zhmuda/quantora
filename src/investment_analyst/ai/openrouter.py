@@ -42,6 +42,8 @@ class OpenRouterClient:
     endpoint = "https://openrouter.ai/api/v1/chat/completions"
 
     def __init__(self, api_key: str | None = None, models: OpenRouterModels | None = None, *, premium=None) -> None:
+        self.cost_usd = 0.0
+        self.unpriced = 0
         self.premium = premium
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
         if not self.api_key:
@@ -101,6 +103,7 @@ class OpenRouterClient:
             },
             method="POST",
         )
+        self.unpriced += 1
         ok=False
         try:
             if self.proxy is not None:
@@ -108,6 +111,11 @@ class OpenRouterClient:
             else:
                 with urlopen(request, timeout=120) as response:
                     payload = json.load(response)
+            usage = payload.get("usage")
+            cost = usage.get("cost") if isinstance(usage, dict) else None
+            if type(cost) in (int, float) and 0 <= cost < float("inf"):
+                self.cost_usd += cost
+                self.unpriced -= 1
             self.resolved_model = payload.get("model") or model
             choice = payload["choices"][0]
             if choice.get("finish_reason") != "stop" or not isinstance(choice["message"]["content"], str):

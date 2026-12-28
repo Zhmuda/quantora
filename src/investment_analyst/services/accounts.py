@@ -124,6 +124,9 @@ def authenticate(body: Credentials, request: Request, response: Response):
         elif not row or not secrets.compare_digest(row["digest"], digest):
             raise HTTPException(401, "Неверное имя или пароль")
         issue(db, login, request, response, TTL)
+    if register:
+        from .metrics import record
+        record("register", login, request.query_params.get("source"))
     return {"login": login, "plan": "free"}
 
 

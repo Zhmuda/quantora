@@ -76,6 +76,47 @@ function Table({ rows, columns, action }) {
     </div>
   );
 }
+function ProductMetrics({api, password, run}) {
+  const [data, setData] = useState();
+  const load = () => run(async () => setData(await api("admin/metrics", {}, password)));
+  useEffect(() => { load(); }, []);
+  if (!data) return <button onClick={load}>Загрузить показатели</button>;
+  const {counts, channels, cohorts} = data;
+  const names = {direct:"Без метки", telegram:"Telegram", search:"Поиск", social:"Соцсети", other:"Другие"};
+  const usd = n => n == null ? "—" : n.toLocaleString("ru-RU", {maximumFractionDigits:6}) + " USD";
+  return <section>
+    <div className="line"><h3>Сегодня · МСК</h3><button onClick={load}>Обновить</button></div>
+    {data.disk_alert && <p role="alert">На диске осталось меньше 15% места.</p>}
+    <p>Дневной порог расходов — {data.budget ? usd(data.budget) : "не задан"}</p>
+    {data.budget_alert && <p role="alert">Достигнут дневной порог расходов.</p>}
+    <p>Активных аккаунтов — {data.active} · Расходы по ответам моделей — {usd(data.cost)} · На успешный анализ — {usd(data.unit)}</p>
+    {!!data.missing && <p>Сумма неполная. Запросов без цены — {data.missing}.</p>}
+    <h3>Путь новых пользователей · 30 дней</h3>
+    <p>Просмотры демо включают перезагрузки. Остальные столбцы показывают уникальные аккаунты по источнику регистрации.</p>
+    <div style={{overflowX:"auto"}}><table>
+      <thead><tr>{["Источник","Просмотры демо","Регистрации","Запустили","Получили результат","Открыли"].map(x => <th key={x}>{x}</th>)}</tr></thead>
+      <tbody>{Object.entries(channels).map(([name, row]) => <tr key={name}>
+        <th scope="row">{names[name]}</th>{["demo","register","start","done","open"].map(k => <td key={k}>{row[k]}</td>)}
+      </tr>)}</tbody>
+    </table></div>
+    {!Object.keys(channels).length && <p>Пока нет просмотров и регистраций.</p>}
+    <p>От регистрации до первого открытия · медиана {fmt(data.first)} с</p>
+    <h3>Все бесплатные аккаунты · 30 дней</h3>
+    <p>Запуски — {counts.start || 0} · Успешные — {counts.done || 0} · Без результата — {counts.error || 0} · Открытия из истории — {counts.history || 0}</p>
+    <p>Среднее время обработки — {fmt(data.duration)} с</p>
+    <h3>Возвраты по дате регистрации</h3>
+    <p>Доля пользователей, вернувшихся именно в указанный день. Прочерк означает, что день ещё не закончился.</p>
+    <div style={{overflowX:"auto"}}><table>
+      <thead><tr><th>Регистрация</th><th>Аккаунты</th><th>День 1</th><th>День 7</th><th>День 30</th></tr></thead>
+      <tbody>{Object.entries(cohorts).reverse().map(([day, row]) => <tr key={day}>
+        <th scope="row">{day}</th><td>{row.size}</td>
+        {["d1","d7","d30"].map(k => <td key={k}>{row[k] == null ? "—" : fmt(100*row[k]/row.size)+"%"}</td>)}
+      </tr>)}</tbody>
+    </table></div>
+    {!Object.keys(cohorts).length && <p>Пока нет регистраций за период наблюдения.</p>}
+  </section>;
+}
+
 function Admin({ api, run }) {
   const [tab, setTab] = useState("Источники");
   const [collector, setCollector] = useState();
@@ -147,13 +188,15 @@ function Admin({ api, run }) {
         location.assign("/");
       })}>Войти как администратор на 30 минут</button>
       <div className="tools">
-        {["Источники", "Диагностика", "Ожидания", "Выдержки"].map((t) => (
+        {["Показатели", "Источники", "Диагностика", "Ожидания", "Выдержки"].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
         ))}
       </div>
-      {tab === "Выдержки" ? (
+      {tab === "Показатели" ? (
+        <ProductMetrics {...{api, password, run}}/>
+      ) : tab === "Выдержки" ? (
         <ExcerptAdmin {...{api, password, run}}/>
       ) : tab === "Диагностика" ? (
         <Health {...{ api, run, password, defaults }} />

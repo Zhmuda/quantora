@@ -22,7 +22,7 @@ import {
   CalendarDays,
 } from "lucide-react";
 import "@fontsource-variable/manrope/index.css";
-import { Account, Landing } from "./app/Account";
+import { Account, Landing, source } from "./app/Account";
 import Workspace, { api, AdminPage, Log, agents, profiles } from "./app/Workspace";
 
 import "./style.css";
@@ -365,6 +365,12 @@ function App() {
   React.useEffect(() => {
     if (!local && !admin) api("config").then(configure).catch(e => fail(e.message));
   }, []);
+  const visited = React.useRef(false);
+  React.useEffect(() => {
+    if (!config || visited.current || config.user.plan === "admin") return;
+    visited.current = true;
+    api("visit?source=" + source, {}).catch(() => {});
+  }, [config]);
   if (admin) return <AdminPage />;
   if (!local && !config) return <main className="workspace">{failure || "Загрузка…"}</main>;
   const guest = config?.user.plan === "guest";

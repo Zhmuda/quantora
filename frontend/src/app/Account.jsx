@@ -4,6 +4,14 @@ import React, { useState } from "react";
 import { ArrowRight, ChartNoAxesCombined, LockKeyhole, Newspaper, Scale, Sparkles, X } from "lucide-react";
 import demo from "../sample-report.json";
 
+const referrer = document.referrer && new URL(document.referrer).hostname;
+const campaign = new URLSearchParams(location.search).get("utm_source")?.toLowerCase();
+const origin = campaign || (referrer === location.hostname ? "" : referrer);
+export const source = !origin ? "direct"
+  : /^(telegram|tg|t\.me|telegram\.me)$/.test(origin) ? "telegram"
+  : /(^|\.)(google|yandex|ya|bing)(\.|$)/.test(origin) ? "search"
+  : /(^|\.)(vk|ok|youtube)(\.|$)/.test(origin) ? "social" : "other";
+
 export function Language() {
   return <label>Язык интерфейса
     <select value={document.documentElement.lang} onChange={e => {
@@ -27,7 +35,7 @@ export function Account({ api, user, mode, close }) {
     const body = Object.fromEntries(new FormData(e.currentTarget));
     wait(true);
     try {
-      await api("auth/" + (guest ? register ? "register" : "login" : "logout"), body);
+      await api("auth/" + (guest ? register ? "register?source=" + source : "login" : "logout"), body);
       sessionStorage.removeItem("trade.job");
       localStorage.removeItem("trade.models");
       location.reload();

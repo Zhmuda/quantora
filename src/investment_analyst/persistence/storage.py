@@ -6,6 +6,11 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 ACCOUNTS = """
+CREATE TABLE IF NOT EXISTS product_activity (
+    day TEXT NOT NULL, login TEXT NOT NULL, event TEXT NOT NULL, channel TEXT NOT NULL,
+    first_at BIGINT NOT NULL, hits INTEGER NOT NULL, seconds REAL NOT NULL,
+    usd REAL NOT NULL, missing INTEGER NOT NULL,
+    PRIMARY KEY(day, login, event, channel));
 CREATE TABLE IF NOT EXISTS accounts (
     login TEXT PRIMARY KEY, salt TEXT NOT NULL, digest TEXT NOT NULL,
     plan TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free','pro')));

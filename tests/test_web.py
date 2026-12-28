@@ -79,6 +79,50 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/jobs", json={"snapshot":{"symbol":"SBER"}}).status_code,401)
         self.router.assert_not_called()
 
+    def test_product_metrics(self):
+        from datetime import date
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        self.assertNotEqual(self.client.post("/api/admin/metrics").status_code, 200)
+        with patch.object(web.accounts, "quota_day", return_value=date(2026, 1, 1)) as day:
+            self.assertEqual(self.client.post("/api/visit?source=telegram").status_code, 200)
+            login = "metrics_alice"
+            self.assertEqual(self.client.post("/api/auth/register?source=telegram",
+                json=dict(login=login, password="test password")).status_code, 200)
+            web.metrics.record("start", login)
+            web.metrics.record("done", login, usd=.2, elapsed=12)
+            web.metrics.record("open", login)
+            web.metrics.record("open", login)
+            self.client.headers["x-admin-password"] = "test"
+            data = self.client.post("/api/admin/metrics").json()
+            self.assertEqual(data["channels"]["telegram"], dict(demo=1,register=1,start=1,done=1,open=1))
+            self.assertNotIn(login, str(data))
+            self.assertEqual(data["unit"], .2)
+            web.metrics.record("error", login, missing=1)
+            self.assertIsNone(web.metrics.summary()["unit"])
+            day.return_value = date(2026, 1, 2)
+            self.client.post("/api/visit")
+            self.assertIsNone(web.metrics.summary()["cohorts"]["2026-01-01"]["d1"])
+            day.return_value = date(2026, 1, 9)
+            self.assertEqual(web.metrics.summary()["cohorts"]["2026-01-01"], dict(size=1,d1=1,d7=0,d30=None))
+
+    def test_metrics_job_opened_once(self):
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        self.client.post("/api/auth/register",json=dict(login="metrics_bob",password="test password"))
+        job = self.run_job(snapshot={"symbol":"TEST","pe":12})
+        self.assertEqual(job["state"], "done")
+        key = next(k for k,j in web.jobs.items() if j["_owner"] == "metrics_bob")
+        for _ in range(2):
+            self.assertEqual(self.client.post(f"/api/jobs/{key}/opened").status_code, 200)
+        for _ in range(100):
+            data = web.metrics.summary()
+            if data["counts"].get("done"):
+                break
+            time.sleep(.01)
+        self.assertEqual(data["channels"]["direct"],dict(demo=0,register=1,start=1,done=1,open=1))
+        self.assertEqual(data["counts"]["open"],1)
+
     def test_daily_limit(self):
         from datetime import date
         self.client.cookies.clear()

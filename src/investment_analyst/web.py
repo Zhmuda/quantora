@@ -3,7 +3,7 @@ import json
 from contextvars import copy_context
 from fastapi import Depends, Response
 from fastapi.exceptions import RequestValidationError
-from investment_analyst.services import accounts
+from investment_analyst.services import accounts, metrics
 from investment_analyst.persistence.memory import owner
 import secrets
 import time
@@ -60,7 +60,7 @@ from investment_analyst.data.tinvest import TInvestMarketDataAdapter, UnknownTic
 load_openrouter_env()
 load_sandbox_env()
 load_news_env()
-_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD", "QUANTORA_PRO_MODEL"})
+_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD", "QUANTORA_PRO_MODEL", "QUANTORA_DAILY_ALERT_USD"})
 
 
 @asynccontextmanager
@@ -100,7 +100,7 @@ async def access(request: Request):
     user = await asyncio.to_thread(accounts.current, request)
     request.state.user = user
     owner.set("" if user["plan"] == "admin" else user["login"] or "")
-    if route in PUBLIC:
+    if route in PUBLIC or route == "/api/visit":
         return
     if user["plan"] == "guest":
         raise HTTPException(401, "Войдите в аккаунт")
@@ -155,6 +155,28 @@ def configuration(user):
     return dict(user=user, defaults=defaults, choices=model_choices(user), tinvest=bool(os.getenv("T_INVEST_SANDBOX_TOKEN") or os.getenv("TINVEST_TOKEN")),
                 production=bool(os.getenv("TINVEST_TOKEN")),
                 ready=bool(os.getenv("OPENROUTER_API_KEY")))
+
+
+@app.post("/api/visit")
+def visit(request: Request, source: str = ""):
+    user = request.state.user
+    if user["plan"] == "guest":
+        metrics.record("demo", channel=source)
+    elif user["plan"] == "free":
+        metrics.record("visit", user["login"])
+
+
+@app.post("/api/jobs/{key}/opened")
+def opened(key: str, request: Request):
+    with lock:
+        job = jobs.get(key)
+        if not job or job["_owner"] != owner.get() or job["state"] != "done":
+            raise HTTPException(404, "Отчёт не найден")
+        if job.get("_opened") or not job.get("report", {}).get("opinions"):
+            return
+        job["_opened"] = True
+    if request.state.user["plan"] == "free":
+        metrics.record("open", owner.get())
 
 
 @app.get("/api/config")
@@ -579,6 +601,18 @@ def run_contract(job,client,run):
     execute(job,client,snapshot,run)
 
 
+def measured_run(target, job, client, *args):
+    start = time.monotonic()
+    login = job["_owner"]
+    metrics.record("start", login)
+    try:
+        target(job, client, *args)
+    finally:
+        success = job["state"] == "done" and job.get("report", {}).get("opinions")
+        metrics.record("done" if success else "error", login, elapsed=time.monotonic()-start,
+                       usd=client.cost_usd, missing=client.unpriced)
+
+
 @app.post("/api/jobs", status_code=202)
 def start(run: Run, request: Request):
     user = request.state.user
@@ -628,6 +662,8 @@ def start(run: Run, request: Request):
         job["_owner"] = owner.get()
         job["_quota_day"] = day.isoformat() if day else None
         context = copy_context()
+        if user["plan"] == "free":
+            target, args = measured_run, (target, *args)
         Thread(target=context.run, args=(target, *args), daemon=True).start()
     return {"id": key}
 
@@ -648,12 +684,15 @@ def history():
 
 
 @app.get("/api/history/{key}")
-def report(key: int):
+def report(key: int, request: Request):
     with ForecastMemory() as memory:
         result = memory.report(key)
         if not result:
             raise HTTPException(404, "Прогноз не найден")
-        return result
+    if request.state.user["plan"] == "free":
+        metrics.record("open", owner.get())
+        metrics.record("history", owner.get())
+    return result
 
 
 class Settlement(Fields):
@@ -1065,6 +1104,11 @@ def review_errors():
         return laboratory.review_errors(OpenRouterClient(), errors)
     except (ValueError, RuntimeError):
         raise HTTPException(503, "Проверьте подключение OpenRouter")
+
+
+@app.post("/api/admin/metrics")
+def product_metrics():
+    return metrics.summary()
 
 
 @app.post("/api/admin/health")

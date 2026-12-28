@@ -720,6 +720,7 @@ export default function Workspace({ show, page, go, config }) {
           track(null);
           if (d.state === "done" && !d.queue) {
             show(d.report);
+            api("jobs/" + id + "/opened", {}).catch(() => {});
             warn(d.message);
           }
           return;
