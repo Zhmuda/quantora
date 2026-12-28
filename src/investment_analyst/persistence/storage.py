@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS product_activity (
 CREATE TABLE IF NOT EXISTS accounts (
     login TEXT PRIMARY KEY, salt TEXT NOT NULL, digest TEXT NOT NULL,
     plan TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free','pro')));
+CREATE TABLE IF NOT EXISTS recovery_codes (
+    login TEXT PRIMARY KEY REFERENCES accounts(login), digest TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS support_requests (
+    login TEXT PRIMARY KEY REFERENCES accounts(login), ticket TEXT NOT NULL UNIQUE,
+    created BIGINT NOT NULL, message TEXT NOT NULL, answer TEXT);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, login TEXT NOT NULL REFERENCES accounts(login), expires BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);

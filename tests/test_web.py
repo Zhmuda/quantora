@@ -31,6 +31,7 @@ def answer(model, messages, *, schema):
 
 class WebTests(unittest.TestCase):
     def setUp(self):
+        web.accounts.attempts.clear()
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "test.db"
@@ -212,6 +213,51 @@ class WebTests(unittest.TestCase):
             self.assertEqual(remaining(),3)
             self.assertEqual(self.run_job()["state"],"done")
             self.assertEqual(remaining(),2)
+
+    def test_recovery(self):
+        self.client.cookies.clear()
+        user = dict(login="recover_me", password="not real password")
+        post = self.client.post
+        registered = post("/api/auth/register", json=user)
+        code = registered.json()["recovery_code"]
+        self.assertEqual(registered.headers["cache-control"], "no-store")
+        with web.accounts.database() as db:
+            digest = db.execute("SELECT digest FROM recovery_codes WHERE login=?", (user["login"],)).fetchone()[0]
+            self.assertEqual(digest, web.accounts.token_hash(code))
+        self.assertEqual(post("/api/auth/recovery-code",json=dict(user,password="another password")).status_code,401)
+        active = post("/api/auth/recovery-code",json=user).json()["recovery_code"]
+        body = dict(user, password="new test passphrase", code=code)
+        self.assertEqual(post("/api/auth/recover",json=body).status_code,400)
+        body["code"] = active
+        reset = post("/api/auth/recover",json=body)
+        self.assertNotEqual(reset.json()["recovery_code"],active)
+        self.assertEqual(self.client.get("/api/config").json()["user"]["plan"],"guest")
+        self.assertEqual(post("/api/auth/recover",json=body).status_code,400)
+        self.assertEqual(post("/api/auth/login",json=user).status_code,401)
+        self.assertEqual(post("/api/auth/login",json=dict(user,password=body["password"])).status_code,200)
+
+    def test_support_is_private(self):
+        self.client.cookies.clear()
+        self.client.headers.pop("x-admin-password")
+        self.assertEqual(self.client.get("/api/support").status_code,401)
+        post = self.client.post
+        user = dict(login="asker", password="not real password")
+        post("/api/auth/register", json=user)
+        message = dict(message="Need help")
+        self.assertEqual(post("/api/support",json={"message":"   "}).status_code,422)
+        self.assertEqual(post("/api/support",json=message).status_code,200)
+        self.assertEqual(post("/api/support",json=message).status_code,409)
+        self.assertNotEqual(post("/api/admin/support").status_code,200)
+        post("/api/auth/register", json=dict(user,login="other_user"))
+        self.assertEqual(self.client.get("/api/support").json(),{})
+        self.client.headers["x-admin-password"]="test"
+        ticket = post("/api/admin/support").json()[0]
+        answer = dict(ticket=ticket["ticket"],message="Done")
+        self.assertEqual(post("/api/admin/support",json=answer).json(),[])
+        post("/api/auth/login",json=user)
+        self.assertEqual(self.client.get("/api/support").json()["answer"],"Done")
+        self.assertEqual(post("/api/support",json=message).status_code,200)
+        self.assertEqual(post("/api/admin/support",json=answer).status_code,409)
 
     def test_accounts(self):
         self.client.cookies.clear()

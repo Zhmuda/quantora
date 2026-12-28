@@ -118,6 +118,25 @@ function ProductMetrics({api, password, run}) {
   </section>;
 }
 
+function SupportInbox({api, run, password}) {
+  const [tickets, setTickets] = useState();
+  function load(body = null) {
+    run(async () => setTickets(await api("admin/support", body, password)));
+  }
+  useEffect(() => { load(); }, []);
+  return <section>
+    <div className="line"><h3>Ожидают ответа</h3><button onClick={() => load()}>Обновить</button></div>
+    {tickets?.length === 0 && <p>Открытых обращений нет.</p>}
+    {tickets?.map(row => <form key={row.ticket} className="panel" style={{overflowWrap:"anywhere"}}
+      onSubmit={e => { e.preventDefault(); load({ticket:row.ticket,message:e.currentTarget.elements.message.value}); }}>
+      <b>{row.login}</b> · {new Date(row.created * 1000).toLocaleString()}
+      <p style={{whiteSpace:"pre-wrap"}}>{row.message}</p>
+      <label>Ответ<textarea name="message" required maxLength={2000} rows={4}/></label>
+      <button>Ответить и закрыть</button>
+    </form>)}
+  </section>;
+}
+
 function Admin({ api, run }) {
   const [tab, setTab] = useState("Источники");
   const [collector, setCollector] = useState();
@@ -189,13 +208,15 @@ function Admin({ api, run }) {
         location.assign("/");
       })}>Войти как администратор на 30 минут</button>
       <div className="tools">
-        {["Показатели", "Источники", "Диагностика", "Ожидания", "Выдержки"].map((t) => (
+        {["Показатели", "Поддержка", "Источники", "Диагностика", "Ожидания", "Выдержки"].map((t) => (
           <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>
             {t}
           </button>
         ))}
       </div>
-      {tab === "Показатели" ? (
+      {tab === "Поддержка" ? (
+        <SupportInbox {...{api, password, run}}/>
+      ) : tab === "Показатели" ? (
         <ProductMetrics {...{api, password, run}}/>
       ) : tab === "Выдержки" ? (
         <ExcerptAdmin {...{api, password, run}}/>

@@ -23,7 +23,77 @@ export function Language() {
   </label>;
 }
 
+function Backup({ code, finish }) {
+  return <section>
+    <h3>Сохраните резервный код</h3>
+    <p>Он понадобится, если вы забудете пароль. Сохраните код вместе с логином в менеджере паролей. Код показывается один раз.</p>
+    <input readOnly aria-label="Резервный код" value={code} onFocus={e => e.target.select()} style={{width:"100%",fontFamily:"monospace"}}/>
+    <button type="button" className="primary" onClick={finish}>Код сохранён</button>
+  </section>;
+}
+
+function RecoverySettings({api, login}) {
+  const [code, setCode] = useState("");
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  async function rotate(e) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    wait(true);
+    warn("");
+    try {
+      const data = await api("auth/recovery-code", {login, password:form.elements.password.value});
+      form.reset();
+      setCode(data.recovery_code);
+    } catch (err) { warn(err.message); }
+    finally { wait(false); }
+  }
+  return <section className="panel">
+    <h2>Восстановление доступа</h2>
+    {code ? <Backup code={code} finish={() => setCode("")}/> :
+      <form onSubmit={rotate}>
+        <p>Новый код заменит предыдущий. Без пароля и резервного кода восстановить доступ не получится.</p>
+        <label>Текущий пароль<input name="password" type="password" autoComplete="current-password" required minLength={12} maxLength={128}/></label>
+        {error && <p role="alert">{error}</p>}
+        <button disabled={busy}>Получить новый код</button>
+      </form>}
+  </section>;
+}
+
+function Support({api}) {
+  const [ticket, setTicket] = useState();
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState("");
+  async function load(body) {
+    wait(true);
+    warn("");
+    try { setTicket(await api("support", body)); }
+    catch (err) { warn(err.message); }
+    finally { wait(false); }
+  }
+  React.useEffect(() => { load(); }, []);
+  return <section className="panel" style={{overflowWrap:"anywhere"}}>
+    <div className="line"><h2>Поддержка</h2>
+      <button disabled={busy} onClick={() => load()}>Обновить</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {ticket?.message && <>
+      <h3>Ваше обращение</h3><p>{ticket.message}</p>
+      {ticket.answer ? <><h3>Ответ поддержки</h3><p>{ticket.answer}</p></> : <p role="status">Обращение отправлено. Ответ появится здесь.</p>}
+    </>}
+    {ticket && (!ticket.message || ticket.answer) &&
+      <form onSubmit={e => {e.preventDefault(); load({message:e.currentTarget.elements.message.value});}}>
+        <label>Сообщение в поддержку<textarea name="message" required maxLength={2000} rows={4}/></label>
+        <p>Не отправляйте пароли, резервные коды и данные брокерского счёта.</p>
+        {ticket.answer && <p>Новое обращение заменит предыдущую переписку.</p>}
+        <button disabled={busy}>Отправить</button>
+      </form>}
+  </section>;
+}
+
 export function Account({ api, user, mode, close }) {
+  const [recover, reset] = useState(false);
+  const [code, setCode] = useState("");
   const [register, switchMode] = useState(mode === "register");
   const dialog = React.useRef(null);
   React.useEffect(() => { dialog.current?.showModal(); }, []);
@@ -35,42 +105,60 @@ export function Account({ api, user, mode, close }) {
     const body = Object.fromEntries(new FormData(e.currentTarget));
     wait(true);
     try {
-      await api("auth/" + (guest ? register ? "register?source=" + source : "login" : "logout"), body);
+      const action = !guest ? "logout" : recover ? "recover" : register ? "register?source=" + source : "login";
+      const result = await api("auth/" + action, body);
+      if (recover) {
+        setCode(result.recovery_code);
+        return;
+      }
       sessionStorage.removeItem("trade.job");
       if (guest && register) sessionStorage.setItem("trade.first", "1");
       localStorage.removeItem("trade.models");
-      location.reload();
+      if (result.recovery_code) setCode(result.recovery_code);
+      else location.reload();
     } catch (err) {
       warn(err.message);
       wait(false);
     }
   }
   const form = (
-      <form onSubmit={submit}>
+      <form key={recover ? "recover" : register ? "register" : "login"} onSubmit={submit}>
         {guest && <>
-          <div className="tabs">
+          {!recover && <div className="tabs">
             <button type="button" aria-pressed={!register} onClick={() => switchMode(false)}>Вход в аккаунт</button>
             <button type="button" aria-pressed={register} onClick={() => switchMode(true)}>Регистрация</button>
-          </div>
+          </div>}
           <label>Имя пользователя
             <input name="login" required pattern="[A-Za-z0-9_.\-]{3,40}" autoComplete="username"/>
             <small>3–40 символов · латинские буквы, цифры, точка, дефис или подчёркивание</small>
           </label>
-          <label>Пароль
+          {recover && <label>Резервный код
+            <input autoComplete="off" type="password" name="code" required pattern="[0-9a-fA-F]{32}" maxLength={32}/>
+            <small>После смены пароля все сеансы завершатся. Войдите с новым паролем.</small>
+          </label>}
+          <label>{recover ? "Новый пароль" : "Пароль"}
             <input name="password" required type="password" minLength={12} maxLength={128}
-              autoComplete={register ? "new-password" : "current-password"}/>
+              autoComplete={register || recover ? "new-password" : "current-password"}/>
             <small>От 12 до 128 символов</small>
           </label>
         </>}
         {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>{guest ? register ? "Создать аккаунт" : "Войти" : "Выйти"}</button>
+        <button className="primary" disabled={busy}>{guest ? recover ? "Сменить пароль" : register ? "Создать аккаунт" : "Войти" : "Выйти"}</button>
       </form>
   );
-  if (guest) return <dialog ref={dialog} onClose={close} aria-labelledby="auth-title" className="workspace account authBox">
-    <button className="dismiss" onClick={close} aria-label="Закрыть"><X size={20}/></button>
-    <h2 id="auth-title">{register ? "Бесплатный аккаунт" : "Вход в аккаунт"}</h2>
-    {register && <p>После регистрации доступны 3 анализа в день.</p>}
-    {form}
+  if (guest) return <dialog ref={dialog} onCancel={e => {if (code || busy) e.preventDefault();}} onClose={close} aria-labelledby="auth-title" className="workspace account authBox">
+    <button className="dismiss" disabled={busy || !!code} onClick={close} aria-label="Закрыть"><X size={20}/></button>
+    <h2 id="auth-title">{recover ? code ? "Пароль изменён" : "Восстановление доступа" : register ? "Бесплатный аккаунт" : "Вход в аккаунт"}</h2>
+    {code ? <Backup code={code} finish={() => {
+      if (!recover) return location.reload();
+      setCode(""); reset(false); wait(false); warn("");
+    }}/> : <>
+      {register && <p>После регистрации доступны 3 анализа в день.</p>}
+      {form}
+      {!register && <button disabled={busy} onClick={() => {reset(!recover); warn("");}}>
+        {recover ? "Вернуться ко входу" : "Забыли пароль?"}
+      </button>}
+    </>}
   </dialog>;
   return <main className="workspace account">
     <section className="panel">
@@ -79,6 +167,10 @@ export function Account({ api, user, mode, close }) {
       <Language/>
       {form}
     </section>
+    {user.plan === "free" && <>
+      <RecoverySettings api={api} login={user.login}/>
+      <Support api={api}/>
+    </>}
     <DailyLimit/>
   </main>;
 }

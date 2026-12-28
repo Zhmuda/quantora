@@ -1162,6 +1162,47 @@ def review_errors():
         raise HTTPException(503, "Проверьте подключение OpenRouter")
 
 
+class SupportMessage(Fields):
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class SupportAnswer(SupportMessage):
+    ticket: str = Field(pattern="^[0-9a-f]{32}$")
+
+
+@app.get("/api/support")
+def my_request(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    with accounts.database() as db:
+        row = db.execute("SELECT message,answer FROM support_requests WHERE login=?",
+                         (request.state.user["login"],)).fetchone()
+        return dict(row) if row else {}
+
+
+@app.post("/api/support")
+def contact(body: SupportMessage, request: Request):
+    with accounts.database() as db:
+        changed = db.execute("""INSERT INTO support_requests(login,ticket,created,message)
+            VALUES(?,?,?,?) ON CONFLICT(login) DO UPDATE SET ticket=excluded.ticket,
+            created=excluded.created,message=excluded.message,answer=NULL
+            WHERE support_requests.answer IS NOT NULL""",
+            (request.state.user["login"], uuid4().hex, int(time.time()), body.message))
+        if not changed.rowcount:
+            raise HTTPException(409, "Дождитесь ответа на предыдущее обращение")
+    return {"message": body.message, "answer": None}
+
+
+@app.post("/api/admin/support")
+def support_inbox(response: Response, body: SupportAnswer | None = None):
+    response.headers["Cache-Control"] = "no-store"
+    with accounts.database() as db:
+        if body and not db.execute("""UPDATE support_requests SET answer=?
+                WHERE ticket=? AND answer IS NULL""", (body.message, body.ticket)).rowcount:
+            raise HTTPException(409, "Обращение уже закрыто")
+        return [dict(row) for row in db.execute("""SELECT ticket,created,message,login
+                FROM support_requests WHERE answer IS NULL ORDER BY created LIMIT 50""")]
+
+
 @app.post("/api/admin/metrics")
 def product_metrics():
     return metrics.summary()

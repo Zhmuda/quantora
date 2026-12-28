@@ -102,11 +102,7 @@ def password_hash(password, salt):
                           maxmem=64*1024*1024).hex()
 
 
-@router.post("/register")
-@router.post("/login")
-def authenticate(body: Credentials, request: Request, response: Response):
-    register = request.url.path.endswith("/register")
-    login = body.login.lower()
+def limit_attempts(request, login):
     address = client_address(request)
     with lock:
         now = time.monotonic()
@@ -115,8 +111,66 @@ def authenticate(body: Credentials, request: Request, response: Response):
         if len(attempts) >= 120 or sum(ip == address or name == login for _, ip, name in attempts) >= 12:
             raise HTTPException(429, "Слишком много попыток. Повторите через минуту.")
         attempts.append((now, address, login))
+
+
+def new_code(db, login, response):
+    code = secrets.token_hex(16)
+    db.execute("""INSERT INTO recovery_codes(login,digest) VALUES(?,?)
+                  ON CONFLICT(login) DO UPDATE SET digest=excluded.digest""",
+               (login, token_hash(code)))
+    response.headers["Cache-Control"] = "no-store"
+    return {"recovery_code": code}
+
+
+def locked_account(db, login):
+    # Serialize login and recovery so an old password cannot create a session after reset.
+    suffix = " FOR UPDATE" if storage.POSTGRES else ""
+    return db.execute("SELECT * FROM accounts WHERE login=?" + suffix, (login,)).fetchone()
+
+
+class Reset(Credentials):
+    code: str = Field(pattern=r"^[0-9a-fA-F]{32}$")
+
+
+@router.post("/recover")
+def recover(body: Reset, request: Request, response: Response):
+    login = body.login.lower()
+    limit_attempts(request, login)
     with slots, database() as db:
-        row = db.execute("SELECT * FROM accounts WHERE login=?", (login,)).fetchone()
+        locked_account(db, login)
+        removed = db.execute("DELETE FROM recovery_codes WHERE login=? AND digest=?",
+                             (login, token_hash(body.code.lower())))
+        if not removed.rowcount:
+            raise HTTPException(400, "Неверное имя или резервный код")
+        salt = secrets.token_hex(16)
+        db.execute("UPDATE accounts SET salt=?,digest=? WHERE login=?",
+                   (salt, password_hash(body.password, salt), login))
+        db.execute("DELETE FROM sessions WHERE login=?", (login,))
+        return new_code(db, login, response)
+
+
+@router.post("/recovery-code")
+def rotate_code(body: Credentials, request: Request, response: Response):
+    login = body.login.lower()
+    limit_attempts(request, login)
+    if current(request)["login"] != login:
+        raise HTTPException(401, "Войдите в аккаунт")
+    with slots, database() as db:
+        row = locked_account(db, login)
+        if not row or not secrets.compare_digest(password_hash(body.password, row["salt"]), row["digest"]):
+            raise HTTPException(401, "Неверное имя или пароль")
+        return new_code(db, login, response)
+
+
+@router.post("/register")
+@router.post("/login")
+def authenticate(body: Credentials, request: Request, response: Response):
+    register = request.url.path.endswith("/register")
+    login = body.login.lower()
+    limit_attempts(request, login)
+    result = {"login": login, "plan": "free"}
+    with slots, database() as db:
+        row = locked_account(db, login)
         salt = secrets.token_hex(16) if register or not row else row["salt"]
         digest = password_hash(body.password, salt)
         if register:
@@ -125,11 +179,13 @@ def authenticate(body: Credentials, request: Request, response: Response):
                 raise HTTPException(409, "Имя уже занято")
         elif not row or not secrets.compare_digest(row["digest"], digest):
             raise HTTPException(401, "Неверное имя или пароль")
+        if register:
+            result.update(new_code(db, login, response))
         issue(db, login, request, response, TTL)
     if register:
         from .metrics import record
         record("register", login, request.query_params.get("source"))
-    return {"login": login, "plan": "free"}
+    return result
 
 
 def operator(request, response):
