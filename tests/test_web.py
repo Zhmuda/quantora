@@ -300,7 +300,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/history/1").status_code,200)
 
     def test_default_and_fallback(self):
-        self.assertEqual(web.defaults["bear"], "z-ai/glm-5.3:free")
+        self.assertEqual(web.defaults["bear"], "particle-ai/particle-1:free")
         def retry(*args, **kwargs):
             if self.router.call_count in (2, 3):
                 raise RuntimeError("OpenRouter HTTP 504")

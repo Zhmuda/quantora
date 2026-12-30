@@ -15,14 +15,14 @@ from urllib.request import Request, urlopen
 @dataclass(frozen=True)
 class OpenRouterModels:
     technical: str = "nvidia/nemotron-3.5-super-vl:free"
-    news: str = "z-ai/glm-5.3:free"
+    news: str = "nvidia/nemotron-3.5-super-vl:free"
     fundamental: str = "z-ai/glm-5.3:free"
-    critic: str = "prime-intellect/intellect-4:free"
-    coordinator: str = "nvidia/nemotron-3.5-super-vl:free"
-    bull: str = "prime-intellect/intellect-4:free"
-    bear: str = "prime-intellect/intellect-4:free"
-    risk: str = "prime-intellect/intellect-4:free"
-    macro: str = "z-ai/glm-5.3:free"
+    critic: str = "z-ai/glm-5.3:free"
+    coordinator: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    bull: str = "particle-ai/particle-1:free"
+    bear: str = "particle-ai/particle-1:free"
+    risk: str = "particle-ai/particle-1:free"
+    macro: str = "nvidia/nemotron-3.5-super-vl:free"
 
 
     @classmethod

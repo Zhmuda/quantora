@@ -123,6 +123,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 defaults = asdict(OpenRouterModels.balanced())
 choices = list(dict.fromkeys([*defaults.values(), "openrouter/free", "~recursive/flint-latest:free",
                               "liquid/lfm-3-1.7b:free", "particle-ai/particle-1:free",
+                              "nvidia/nemotron-3-ultra-550b-a55b:free",
                               "google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"]))
 lock = Lock()
 jobs = {}

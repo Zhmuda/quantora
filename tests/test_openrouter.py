@@ -9,7 +9,7 @@ class OpenRouterTests(unittest.TestCase):
         models = OpenRouterModels()
         self.assertIn(":free", models.technical)
         self.assertIn("glm-5.3", models.fundamental)
-        self.assertIn("intellect-4", models.critic)
+        self.assertIn("glm-5.3", models.critic)
 
     def test_client_requires_environment_key(self) -> None:
         previous = os.environ.pop("OPENROUTER_API_KEY", None)
