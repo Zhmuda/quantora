@@ -70,6 +70,16 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(result.conflicts[0].severity, "high")
         self.assertIn("coordinator", result.thesis)
 
+    def test_moderate_directional_score_is_not_forced_to_hold(self):
+        balanced = dict(OP, signal="HOLD", confidence=.6)
+        self.http.side_effect = [response(x) for x in
+                                 (OP, balanced, balanced, {"conflicts": []}, FINAL)]
+        result = self.team.evaluate(demo_snapshot())
+        self.assertEqual(result.signal, Signal.BUY)
+        self.assertGreaterEqual(result.score, .10)
+        coordinator_prompt = json.loads(self.http.call_args_list[-1].args[0].data)["messages"][0]["content"]
+        self.assertIn("модуле score от 0.10", coordinator_prompt)
+
     def test_bad_critic(self):
         result = self.run_team({"conflicts": [dict(CONFLICT, agents=["unknown"])]})
         self.assertIn("critic", result.thesis)
