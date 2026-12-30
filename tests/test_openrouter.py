@@ -20,6 +20,11 @@ class OpenRouterTests(unittest.TestCase):
             if previous is not None:
                 os.environ["OPENROUTER_API_KEY"] = previous
 
+    def test_client_rejects_paid_models_even_when_configured(self) -> None:
+        client = OpenRouterClient("test")
+        with self.assertRaisesRegex(ValueError, "только бесплатные"):
+            client.complete("vendor/paid-model", [])
+
 
 if __name__ == "__main__":
     unittest.main()

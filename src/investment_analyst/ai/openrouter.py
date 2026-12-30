@@ -15,21 +15,19 @@ from urllib.request import Request, urlopen
 @dataclass(frozen=True)
 class OpenRouterModels:
     technical: str = "nvidia/nemotron-3.5-super-vl:free"
-    news: str = "nvidia/nemotron-3.5-super-vl:free"
+    news: str = "z-ai/glm-5.3:free"
     fundamental: str = "z-ai/glm-5.3:free"
     critic: str = "prime-intellect/intellect-4:free"
-    coordinator: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
-    bull: str = "openrouter/free"
-    bear: str = "openrouter/free"
-    risk: str = "openrouter/free"
-    macro: str = "nvidia/nemotron-3.5-super-vl:free"
+    coordinator: str = "nvidia/nemotron-3.5-super-vl:free"
+    bull: str = "prime-intellect/intellect-4:free"
+    bear: str = "prime-intellect/intellect-4:free"
+    risk: str = "prime-intellect/intellect-4:free"
+    macro: str = "z-ai/glm-5.3:free"
 
 
     @classmethod
     def balanced(cls):
-        particle = "particle-ai/particle-1:free"
-        nvidia = cls().technical
-        return cls(nvidia, nvidia, nvidia, particle, nvidia, nvidia, particle, particle)
+        return cls()
 
     @classmethod
     def automatic(cls):
@@ -41,10 +39,9 @@ class OpenRouterClient:
 
     endpoint = "https://openrouter.ai/api/v1/chat/completions"
 
-    def __init__(self, api_key: str | None = None, models: OpenRouterModels | None = None, *, premium=None) -> None:
+    def __init__(self, api_key: str | None = None, models: OpenRouterModels | None = None) -> None:
         self.cost_usd = 0.0
         self.unpriced = 0
-        self.premium = premium
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY")
         if not self.api_key:
             raise ValueError("Set OPENROUTER_API_KEY in the environment")
@@ -80,13 +77,10 @@ class OpenRouterClient:
             connection.close()
 
     def complete(self, model: str, messages: list[dict[str, str]], *, temperature: float = 0.1, schema: dict | None = None) -> str:
-        paid = bool(self.premium and model == self.premium and not model.endswith(":free") and model != "openrouter/free")
-        if not paid and model != "openrouter/free" and not model.endswith(":free"):
+        if model != "openrouter/free" and not model.endswith(":free"):
             raise ValueError("Разрешены только бесплатные модели")
         params = {"model": model, "messages": messages, "temperature": temperature,
                   "provider": {"max_price": {"prompt": 0, "completion": 0, "request": 0}}}
-        if paid:
-            params["provider"] = {}
         if schema:
             params["provider"]["require_parameters"] = True
             params["response_format"] = {"type": "json_schema", "json_schema": {

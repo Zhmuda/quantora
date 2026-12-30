@@ -60,7 +60,7 @@ from investment_analyst.data.tinvest import TInvestMarketDataAdapter, UnknownTic
 load_openrouter_env()
 load_sandbox_env()
 load_news_env()
-_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD", "QUANTORA_PRO_MODEL", "QUANTORA_DAILY_ALERT_USD"})
+_load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD", "QUANTORA_DAILY_ALERT_USD"})
 
 
 @asynccontextmanager
@@ -121,8 +121,9 @@ async def validation_error(request, exc):
 
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 defaults = asdict(OpenRouterModels.balanced())
-choices = list(dict.fromkeys([*defaults.values(), "openrouter/free", "liquid/lfm-3-1.7b:free",
-                              *asdict(OpenRouterModels()).values()]))
+choices = list(dict.fromkeys([*defaults.values(), "openrouter/free", "~recursive/flint-latest:free",
+                              "liquid/lfm-3-1.7b:free", "particle-ai/particle-1:free",
+                              "google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"]))
 lock = Lock()
 jobs = {}
 MAX_PARALLEL = 2
@@ -150,9 +151,7 @@ def index():
 
 
 def model_choices(user):
-    if user["plan"] not in ("pro", "admin"):
-        return list(dict.fromkeys([*defaults.values(), "openrouter/free"]))
-    return list(dict.fromkeys(choices + ([premium] if (premium := os.getenv("QUANTORA_PRO_MODEL")) else [])))
+    return choices
 
 
 def configuration(user):
@@ -511,7 +510,8 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                 job["total"]=len(job["events"])
         execution = dict(profile=run.profile if run.rounds else None, proposed=team.proposed,
                          profile_signals=team.profile_signals, risk_block=team.block, research=initial + team.research_log, comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
-                         market_context=snapshot.market_context, models=asdict(client.models), events=job["events"],
+                         snapshot=asdict(snapshot), models=asdict(client.models), events=job["events"],
+                         model_cost_usd=client.cost_usd, unpriced_requests=client.unpriced,
                          financial_context=snapshot.financial_context, news=snapshot.news_items,
                          report_evidence=team.report_evidence,
                          checked_at=time.time(), has_price=snapshot.price is not None)
@@ -667,7 +667,7 @@ def start(run: Run, request: Request):
     if run.compare_scan and (not snapshot or snapshot.price is None or not run.rounds or not laboratory.candidate(run.compare_scan,snapshot.symbol)):
         raise HTTPException(400,"Для сравнения нужен снимок с ценой и Z по этой акции и хотя бы один раунд")
     try:
-        client = OpenRouterClient(models=OpenRouterModels(**run.models), premium=os.getenv("QUANTORA_PRO_MODEL") if user["plan"] in ("pro", "admin") else None)
+        client = OpenRouterClient(models=OpenRouterModels(**run.models))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
     with lock:

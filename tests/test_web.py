@@ -273,6 +273,9 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.post("/api/jobs", json={"rounds":3}).status_code,403)
             self.assertEqual(self.client.post("/api/events/settings", json={}).status_code,403)
             self.assertNotIn("vendor/premium", self.client.get("/api/config").json()["choices"])
+            self.client.headers["x-admin-password"] = "test"
+            self.assertNotIn("vendor/premium", self.client.get("/api/config").json()["choices"])
+            self.client.headers.pop("x-admin-password")
             models = dict(web.defaults, technical="vendor/premium")
             self.assertEqual(self.client.post("/api/jobs", json={"models":models}).status_code,400)
             plan = {"login":"alice","plan":"pro"}
@@ -297,7 +300,7 @@ class WebTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/history/1").status_code,200)
 
     def test_default_and_fallback(self):
-        self.assertEqual(web.defaults["bear"], "particle-ai/particle-1:free")
+        self.assertEqual(web.defaults["bear"], "z-ai/glm-5.3:free")
         def retry(*args, **kwargs):
             if self.router.call_count in (2, 3):
                 raise RuntimeError("OpenRouter HTTP 504")
@@ -312,6 +315,8 @@ class WebTests(unittest.TestCase):
         self.assertEqual(job["events"][2]["model"], job["events"][0]["model"])
         self.assertEqual(job["events"][3]["model"], "openrouter/free")
         self.assertTrue(self.path.exists())
+        self.assertEqual(job["report"]["execution"]["snapshot"]["symbol"], "SBER")
+        self.assertIn("model_cost_usd", job["report"]["execution"])
 
     def test_contract(self):
         from dataclasses import replace

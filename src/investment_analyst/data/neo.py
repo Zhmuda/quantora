@@ -7,12 +7,17 @@ from investment_analyst.analysis import quant
 from investment_analyst.data.tinvest import TInvestMarketDataAdapter, quotation
 
 
+def underlying(symbol):
+    return symbol[:-5] if symbol.upper().endswith("PERPA") else symbol
+
+
 def research(symbol):
     warnings = []
-    news, _ = feed.merge(symbol, [], warnings)
+    base = underlying(symbol)
+    news, _ = feed.merge(base, [], warnings)
     if not news:
         warnings.append("Нет публикаций по базовому активу. Новостной аналитик пропустит запуск.")
-    return dict(symbol=symbol, news=news, report=None, values={}, warnings=warnings)
+    return dict(symbol=symbol, underlying=base, news=news, report=None, values={}, warnings=warnings)
 
 
 class SelectionExpired(ValueError):
@@ -20,6 +25,7 @@ class SelectionExpired(ValueError):
 
 
 def selected_news(symbol, news_ids):
+    symbol = underlying(symbol)
     if news_ids is None:
         return research(symbol)["news"]
     if not news_ids:
@@ -38,7 +44,7 @@ def prepare(symbol, *, news_ids=None):
     news = selected_news(symbol, news_ids)
     context = {
         "type": "SPBDMFUT", "ticker": contract["ticker"], "name": contract["name"],
-        "underlying": contract.get("basicAsset"), "settlement_currency": contract.get("currency"),
+        "underlying": contract.get("basicAsset") or underlying(symbol), "settlement_currency": contract.get("currency"),
         "price_step": quotation(contract.get("minPriceIncrement") or {}),
         "quote_time": quote.quote_time.isoformat(), "last_bar": quote.last_candle.isoformat(),
         "strategy_votes": quant.diagnostics(quote), "IMOEX_20_sessions": None,
