@@ -315,7 +315,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(job["events"][2]["model"], job["events"][0]["model"])
         self.assertEqual(job["events"][3]["model"], "openrouter/free")
         self.assertTrue(self.path.exists())
-        self.assertEqual(job["report"]["execution"]["snapshot"]["symbol"], "SBER")
+        self.assertEqual(job["report"]["execution"]["snapshot"]["symbol"], "TEST")
         self.assertIn("model_cost_usd", job["report"]["execution"])
 
     def test_contract(self):
