@@ -8,8 +8,9 @@ class OpenRouterTests(unittest.TestCase):
     def test_model_assignment(self) -> None:
         models = OpenRouterModels()
         self.assertIn(":free", models.technical)
-        self.assertIn("glm-5.3", models.fundamental)
-        self.assertIn("glm-5.3", models.critic)
+        self.assertIn("nemotron-3-ultra-550b-a55b", models.fundamental)
+        self.assertIn("nemotron-3.5-super-vl", models.critic)
+        self.assertNotIn("glm-5.3", models.__dict__.values())
 
     def test_client_requires_environment_key(self) -> None:
         previous = os.environ.pop("OPENROUTER_API_KEY", None)

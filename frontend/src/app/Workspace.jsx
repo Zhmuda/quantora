@@ -690,7 +690,7 @@ export default function Workspace({ show, page, go, config }) {
   const [ids, track] = useState(() => (sessionStorage.getItem("trade.job") || "").split(",").filter(Boolean));
   const [jobs, setJobs] = useState({});
   const pending = ids.filter(id => !jobs[id] || jobs[id].state === "running").length;
-  const capacity = config.user.plan === "free" ? 2 : 1;
+  const capacity = 2;
   const [quota, setQuota] = useState(config.user.quota);
   useEffect(() => {
     if (page !== "setup" || !quota) return;
@@ -896,7 +896,7 @@ export default function Workspace({ show, page, go, config }) {
           <Journal show={show} fail={fail} />
         </section>
       )}
-      {page === "run" && !full && (
+      {page === "run" && (
         <button disabled={busy} onClick={() => go("setup")}>Новый анализ</button>
       )}
       {page === "run" && ids.map(id => {

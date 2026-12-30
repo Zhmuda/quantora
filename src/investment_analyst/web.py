@@ -130,7 +130,6 @@ jobs = {}
 MAX_PARALLEL = 2
 analysis_pool = ThreadPoolExecutor(max_workers=MAX_PARALLEL, thread_name_prefix="analysis")
 MAX_PENDING = 6
-FREE_PARALLEL = 2
 
 
 @app.middleware("http")
@@ -676,7 +675,7 @@ def start(run: Run, request: Request):
         if paper_running:
             raise HTTPException(409, "Выполняется эксперимент. Повторите позже.")
         mine = [j for j in pending if j["_owner"] == owner.get()]
-        if len(mine) >= (FREE_PARALLEL if user["plan"] == "free" else 1):
+        if len(mine) >= MAX_PARALLEL:
             raise HTTPException(409, "Достигнут лимит одновременных анализов.")
         if len(pending) >= MAX_PENDING:
             raise HTTPException(429, "Очередь заполнена. Повторите позже.")

@@ -16,8 +16,8 @@ from urllib.request import Request, urlopen
 class OpenRouterModels:
     technical: str = "nvidia/nemotron-3.5-super-vl:free"
     news: str = "nvidia/nemotron-3.5-super-vl:free"
-    fundamental: str = "z-ai/glm-5.3:free"
-    critic: str = "z-ai/glm-5.3:free"
+    fundamental: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    critic: str = "nvidia/nemotron-3.5-super-vl:free"
     coordinator: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
     bull: str = "particle-ai/particle-1:free"
     bear: str = "particle-ai/particle-1:free"
