@@ -91,9 +91,7 @@ def current(request):
             row = db.execute("""SELECT a.login,a.plan FROM sessions s JOIN accounts a ON a.login=s.login
                                WHERE s.token=? AND s.expires>?""", (token_hash(token), int(time.time()))).fetchone()
             if row:
-                if row["login"] == "@admin":
-                    return {"login": "@admin", "plan":"admin"}
-                return {"login": row["login"], "plan": "free"}  # Pro is not available yet.
+                return {"login": row["login"], "plan": row["plan"]}
     return {"login": None, "plan": "guest"}
 
 
