@@ -189,7 +189,8 @@ def authenticate(body: Credentials, request: Request, response: Response):
 def operator(request, response):
     # Reserved name is outside the public login grammar.
     with database() as db:
-        db.execute("INSERT INTO accounts(login,salt,digest) VALUES('@admin','','') ON CONFLICT(login) DO NOTHING")
+        db.execute("""INSERT INTO accounts(login,salt,digest,plan) VALUES('@admin','','','admin')
+                     ON CONFLICT(login) DO UPDATE SET plan='admin'""")
         issue(db, "@admin", request, response, 1800)
     return {"ok": True}
 

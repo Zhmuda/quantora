@@ -36,6 +36,7 @@ frontend/src/demo.json
 
 # Local planning and input files
 /NEXT[_]STEPS.txt
+/BACKTEST_AND_AGENTS_GUIDE.txt
 /examples/
 
 # Local generated knowledge graph
