@@ -29,7 +29,9 @@ if previous:
         raise SystemExit("Unexpected previous release")
 elif old_image not in ("quantora-backend", "quantora-backend:latest"):
     raise SystemExit("Unknown legacy image")
-subprocess.run(["docker", "image", "rm", old_image], check=True)
+if subprocess.run(["docker", "image", "inspect", old_image],
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+    subprocess.run(["docker", "image", "rm", old_image], check=True)
 if previous:
     shutil.rmtree(old)
 for name in ("nginx", "index.html", "legacy-compose.yaml", "sqlite.tar.gz", "postgres.dump"):
