@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS product_activity (
     PRIMARY KEY(day, login, event, channel));
 CREATE TABLE IF NOT EXISTS accounts (
     login TEXT PRIMARY KEY, salt TEXT NOT NULL, digest TEXT NOT NULL,
-    plan TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free','pro')));
+    plan TEXT NOT NULL DEFAULT 'free' CHECK(plan IN ('free','pro','admin')));
 CREATE TABLE IF NOT EXISTS recovery_codes (
     login TEXT PRIMARY KEY REFERENCES accounts(login), digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS support_requests (
@@ -154,6 +154,8 @@ def initialize():
         db.execute(SCHEMA["forecasts"].replace("id INTEGER PRIMARY KEY", "id SERIAL PRIMARY KEY")
                    .replace(" REAL", " DOUBLE PRECISION"))
         db.execute("ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT ''")
+        db.execute("ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_plan_check")
+        db.execute("ALTER TABLE accounts ADD CONSTRAINT accounts_plan_check CHECK(plan IN ('free','pro','admin'))")
         db.execute("CREATE INDEX IF NOT EXISTS forecasts_owner ON forecasts(owner,id)")
         if db.execute("SELECT 1 FROM migrations WHERE name='sqlite-v1'").fetchone():
             return
