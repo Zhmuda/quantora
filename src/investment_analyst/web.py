@@ -53,6 +53,7 @@ from investment_analyst.services import settlement
 from investment_analyst.services import manual
 from investment_analyst.services import feed
 from investment_analyst.services import events
+from investment_analyst.services import auto_analysis
 from investment_analyst.services import portfolios
 from investment_analyst.analysis import quant
 from investment_analyst.data.tinvest import TInvestMarketDataAdapter, UnknownTicker
@@ -71,13 +72,17 @@ async def lifespan(app):
     async with settlement.lifespan(app):
         task = asyncio.create_task(paper.monitor(sys.modules[__name__]))
         watcher = asyncio.create_task(events.monitor(sys.modules[__name__]))
+        automatic = asyncio.create_task(auto_analysis.monitor(sys.modules[__name__]))
         try:
             yield
         finally:
             task.cancel()
             watcher.cancel()
+            automatic.cancel()
             with suppress(asyncio.CancelledError):
                 await watcher
+            with suppress(asyncio.CancelledError):
+                await automatic
             with suppress(asyncio.CancelledError):
                 await task
 
@@ -510,6 +515,7 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
                 job["total"]=len(job["events"])
         execution = dict(profile=run.profile if run.rounds else None, proposed=team.proposed,
                          score_audit=team.score_audit,
+                         auto_analysis=job.get("auto_analysis", False),
                          profile_signals=team.profile_signals, risk_block=team.block, research=initial + team.research_log, comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
                          snapshot=asdict(snapshot), models=asdict(client.models), events=job["events"],
                          model_cost_usd=client.cost_usd, unpriced_requests=client.unpriced,
@@ -1017,6 +1023,20 @@ class Sources(Fields):
     channels: list[str] = Field(max_length=20)
     rss: list[str] = Field(max_length=10)
     crypto: list[str] = Field(default_factory=list, max_length=32)
+
+
+class AutoAnalysisControl(Fields):
+    enabled: bool = Field(strict=True)
+
+
+@app.get("/api/admin/auto-analysis")
+def auto_analysis_status():
+    return auto_analysis.settings()
+
+
+@app.post("/api/admin/auto-analysis")
+def auto_analysis_control(body: AutoAnalysisControl):
+    return auto_analysis.configure(body.enabled)
 
 
 @app.post("/api/admin/sources")

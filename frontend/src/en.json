@@ -924,6 +924,8 @@
   "Не требовалась": "Not required",
   "Критические противоречия:": "Critical conflicts:",
   "Фильтр профиля риска:": "Risk profile filter:",
+  "Автоматический анализ для калибровки": "Automatic analysis for calibration",
+  "· авто": "· automatic",
   "Оценка голоса": "Vote score",
   "Исторический вес": "Historical weight",
   "Вклад": "Contribution",

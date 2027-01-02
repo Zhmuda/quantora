@@ -70,6 +70,13 @@ class WebTests(unittest.TestCase):
             self.client.post("/api/auth/logout")
             self.assertEqual(self.client.get("/api/history").status_code,401)
 
+    def test_auto_analysis_can_be_enabled_and_paused(self):
+        with patch.object(web.feed, "DB", self.path.parent / "auto-analysis.db"):
+            self.assertFalse(self.client.get("/api/admin/auto-analysis").json()["enabled"])
+            self.assertTrue(self.client.post("/api/admin/auto-analysis", json={"enabled":True}).json()["enabled"])
+            self.assertTrue(self.client.get("/api/admin/auto-analysis").json()["enabled"])
+            self.assertFalse(self.client.post("/api/admin/auto-analysis", json={"enabled":False}).json()["enabled"])
+
     def test_demo_only(self):
         self.client.cookies.clear()
         self.client.headers.pop("x-admin-password")

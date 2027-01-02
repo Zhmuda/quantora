@@ -217,6 +217,7 @@ function Report({ d }) {
       {d.execution?.checked_at && <section className="panel">
         <h3>Коротко о результате</h3>
         <small>Анализ от {new Date(d.execution.checked_at * 1000).toLocaleString(document.documentElement.lang)}</small>
+        {d.execution.auto_analysis && <p><b>Автоматический анализ для калибровки</b></p>}
         <p>{d.thesis}</p>
         {d.debate?.slice(-2).map(t => <p key={t.side}><b>{t.side === "bull" ? "За рост" : "За снижение"}</b> · {t.argument}</p>)}
         {d.risk && <p><b>Риск</b> · {d.risk.rationale}</p>}

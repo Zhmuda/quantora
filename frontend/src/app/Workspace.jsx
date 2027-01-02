@@ -214,7 +214,7 @@ function Journal({ show, fail }) {
             {f.symbol} · {f.signal}{f.risk_block ? " · сработал фильтр" : ""} <ArrowRight size={16} />
           </button>
           <span>
-            {f.created} · {f.horizon} дн. · цена {f.price}
+            {f.created} · {f.horizon} дн. · цена {f.price}{f.auto_analysis ? " · авто" : ""}
           </span>
           {f.final_price != null ? (
             <span>
