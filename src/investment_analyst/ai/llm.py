@@ -361,6 +361,9 @@ class LLMCoordinator:
                                "При критическом конфликте выбери HOLD. Оцени направление до применения профиля риска.",
                                {**context, "score": score}, DECISION)
             signal = Signal(result["signal"])
+            direction = Signal.BUY if score >= .10 else Signal.SELL if score <= -.10 else Signal.HOLD
+            if risk and signal == Signal.HOLD and direction != Signal.HOLD:
+                signal = direction
             self.proposed = signal.value
             if risk:
                 support = sum(o.signal == signal and o.confidence > 0 for o in opinions)
@@ -370,17 +373,18 @@ class LLMCoordinator:
                         return ""
                     if assessment["data_quality"] == "critical":
                         return "Недостаточно надёжных данных."
-                    if any(c.severity == "high" for c in conflicts):
+                    if profile != "aggressive" and any(c.severity == "high" for c in conflicts):
                         return "Осталось критическое противоречие."
-                    if not result["confidence"] or signal.score * score < .10:
+                    thresholds = {"conservative": .30, "balanced": .15, "aggressive": .10}
+                    if not support or signal.score * score < thresholds[profile]:
                         return "Направление не подтверждено оценками аналитиков."
                     if profile == "conservative" and risk.severity != "low":
                         return "Консервативный профиль допускает только низкий риск."
+                    if profile == "balanced" and risk.severity == "high":
+                        return "Средний профиль не допускает высокий риск."
                     if risk.severity == "high":
                         if profile != "aggressive":
                             return "Высокий риск превышает допустимый для профиля."
-                        if support < 2 or signal.score * score < .30:
-                            return "Для высокого риска нужны два подтверждения и оценка направления от 0,30."
                     return ""
 
                 for profile in ("conservative", "balanced", "aggressive"):
@@ -392,8 +396,10 @@ class LLMCoordinator:
                     return conclusion(snapshot.symbol, Signal.HOLD, 0, score, self.block + " " + risk.rationale,
                                       conflicts, tuple(result["required_checks"]) + risk.checks +
                                       tuple(c.question for c in conflicts), tuple(opinions))
-            if signal != Signal.HOLD and (not result["confidence"] or signal.score * score < 0.10 or
-                                          any(c.severity == "high" for c in conflicts)):
+            if signal != Signal.HOLD and (signal.score * score < .10 or
+                                          (result["signal"] != signal.value and not any(
+                                              o.signal == signal and o.confidence > 0 for o in opinions)) or
+                                          (result["signal"] == signal.value and any(c.severity == "high" for c in conflicts))):
                 raise ValueError("Сигнал не прошёл проверку согласованности")
             checks = tuple(result["required_checks"]) + tuple(c.question for c in conflicts)
             if risk:

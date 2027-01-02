@@ -80,6 +80,19 @@ class LLMTests(unittest.TestCase):
         coordinator_prompt = json.loads(self.http.call_args_list[-1].args[0].data)["messages"][0]["content"]
         self.assertIn("модуле score от 0.10", coordinator_prompt)
 
+    def test_aggressive_uses_supported_direction_when_coordinator_abstains(self):
+        neutral = dict(OP, signal="HOLD", confidence=.6)
+        turn = dict(argument="Факт за рост", evidence=["Подтверждённый факт"], invalidation="Отмена факта")
+        risk = dict(severity="high", data_quality="sufficient", rationale="Высокая волатильность", checks=["Проверить цену"])
+        self.http.side_effect = [response(x) for x in
+                                 (OP, neutral, neutral, {"conflicts": []}, turn, turn, risk,
+                                  dict(FINAL, signal="HOLD"))]
+        team = LLMCoordinator(self.client, rounds=1, profile="aggressive")
+        result = team.evaluate(demo_snapshot())
+        self.assertEqual(result.signal, Signal.BUY)
+        self.assertEqual(team.profile_signals,
+                         dict(conservative="HOLD", balanced="HOLD", aggressive="BUY"))
+
     def test_bad_critic(self):
         result = self.run_team({"conflicts": [dict(CONFLICT, agents=["unknown"])]})
         self.assertIn("critic", result.thesis)
