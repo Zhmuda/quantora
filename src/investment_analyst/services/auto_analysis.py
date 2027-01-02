@@ -64,9 +64,10 @@ def run_one(web):
            last_state="preparing", last_symbol=symbol, last_horizon=horizon,
            last_started=datetime.now(timezone.utc).isoformat(), last_error=None)
     quote = provider.fetch(symbol)
-    snapshot = web.checked_snapshot(web.Snapshot(**web.asdict(quote.snapshot)))
+    run_snapshot = web.Snapshot(**web.asdict(quote.snapshot))
+    snapshot = web.checked_snapshot(run_snapshot)
     run = web.Run(profile="aggressive", rounds=2, adaptive=True, auto_collect=True,
-                  production=False, horizon=horizon, use_history=True, snapshot=snapshot,
+                  production=False, horizon=horizon, use_history=True, snapshot=run_snapshot,
                   models=web.defaults.copy())
     client = web.OpenRouterClient(models=web.OpenRouterModels(**run.models))
     key = uuid4().hex
