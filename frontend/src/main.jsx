@@ -249,7 +249,7 @@ function Report({ d }) {
           <small>{r.source}</small>
         </div>)}
       </details>}
-      <Consensus opinions={d.opinions} weights={d.execution?.weights} />
+      <Consensus opinions={d.opinions} weights={d.execution?.weights} audit={d.execution?.score_audit} />
       {Number.isFinite(d.execution?.scenario?.target) && (
         <section className="panel trace">
           Исходный сценарий скринера · {String(d.execution.scenario.side)} ·

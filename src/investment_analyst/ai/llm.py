@@ -244,6 +244,7 @@ class LLMCoordinator:
         self.block = ""
         self.proposed = None
         self.profile_signals = {}
+        self.score_audit = {}
         self.failed = False
         self.last_success = None
         debate = []
@@ -361,11 +362,25 @@ class LLMCoordinator:
                                "При критическом конфликте выбери HOLD. Оцени направление до применения профиля риска.",
                                {**context, "score": score}, DECISION)
             signal = Signal(result["signal"])
+            coordinator_signal = signal
             direction = Signal.BUY if score >= .10 else Signal.SELL if score <= -.10 else Signal.HOLD
             overridden = risk and signal == Signal.HOLD and direction != Signal.HOLD
             if overridden:
                 signal = direction
             self.proposed = signal.value
+            high_conflicts = [c for c in conflicts if c.severity == "high"]
+            self.score_audit = dict(
+                weighted_score=score, threshold=.10, score_direction=direction.value,
+                coordinator_signal=coordinator_signal.value, final_signal=signal.value,
+                high_conflicts=[c.topic for c in high_conflicts],
+                checks=[
+                    dict(name="score_threshold", required=signal != Signal.HOLD,
+                         passed=signal == Signal.HOLD or signal.score * score >= .10),
+                    dict(name="analyst_support", required=signal != Signal.HOLD and coordinator_signal != signal,
+                         passed=coordinator_signal == signal or any(o.signal == signal and o.confidence > 0 for o in opinions)),
+                    dict(name="no_high_conflict", required=signal != Signal.HOLD and coordinator_signal == signal,
+                         passed=not high_conflicts),
+                ])
             if risk:
                 support = sum(o.signal == signal and o.confidence > 0 for o in opinions)
 
@@ -394,6 +409,7 @@ class LLMCoordinator:
                     if profile == self.profile:
                         self.block = reason
                 if self.block:
+                    self.score_audit.update(final_signal=Signal.HOLD.value, profile_block=self.block)
                     return conclusion(snapshot.symbol, Signal.HOLD, 0, score, self.block + " " + risk.rationale,
                                       conflicts, tuple(result["required_checks"]) + risk.checks +
                                       tuple(c.question for c in conflicts), tuple(opinions))

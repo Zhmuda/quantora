@@ -46,6 +46,10 @@ class LLMTests(unittest.TestCase):
         result = self.run_team()
         self.assertEqual(result.signal, Signal.BUY)
         self.assertAlmostEqual(result.score, 0.8)
+        self.assertAlmostEqual(self.team.score_audit["weighted_score"], 0.8)
+        self.assertEqual(self.team.score_audit["score_direction"], "BUY")
+        self.assertEqual(self.team.score_audit["coordinator_signal"], "BUY")
+        self.assertTrue(all(check["passed"] for check in self.team.score_audit["checks"] if check["required"]))
         bodies = [json.loads(call.args[0].data) for call in self.http.call_args_list]
         self.assertEqual(len(bodies), 5)
         for body in bodies:
@@ -70,6 +74,8 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(result.conflicts[0].severity, "high")
         self.assertIn("coordinator", result.thesis)
         self.assertIn("противоречие высокого приоритета", result.thesis)
+        self.assertEqual(self.team.score_audit["high_conflicts"], ["Цена"])
+        self.assertFalse(self.team.score_audit["checks"][2]["passed"])
 
     def test_rejected_direction_explains_score_mismatch(self):
         result = self.run_team(final=dict(FINAL, signal="SELL"))

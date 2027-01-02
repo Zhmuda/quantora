@@ -509,6 +509,7 @@ def execute(job, client, snapshot, run, scenario=None, notify=None):
             with lock:
                 job["total"]=len(job["events"])
         execution = dict(profile=run.profile if run.rounds else None, proposed=team.proposed,
+                         score_audit=team.score_audit,
                          profile_signals=team.profile_signals, risk_block=team.block, research=initial + team.research_log, comparisons=comparisons, compare_scan=run.compare_scan, rounds=run.rounds, use_history=run.use_history, scenario=scenario, history=history, weights=team.weights,
                          snapshot=asdict(snapshot), models=asdict(client.models), events=job["events"],
                          model_cost_usd=client.cost_usd, unpriced_requests=client.unpriced,

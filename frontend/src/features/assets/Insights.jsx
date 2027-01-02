@@ -1,5 +1,5 @@
 /** @jsx ui */
-import { ui } from "../../i18n.js";
+import { ui, translate } from "../../i18n.js";
 import PriceChart from "../../components/charts/PriceChart";
 import React, { useState, useEffect } from "react";
 import { ChevronDown, Activity } from "lucide-react";
@@ -11,13 +11,15 @@ const names = {
   coordinator: "Координатор",
 };
 const types = { BUY: "Рост", HOLD: "Удерживать", SELL: "Снижение" };
+const scoreValues = { BUY: 1, HOLD: 0, SELL: -1 };
 const pct = (n) =>
   n == null
     ? "—"
     : n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 2 }) + "%";
 const fmt = (n) =>
   n == null ? "—" : n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 3 });
-export function Consensus({ opinions, weights = {} }) {
+const signed = (n) => Number(n || 0).toLocaleString(document.documentElement.lang === "en" ? "en-US" : "ru-RU", { signDisplay: "always", minimumFractionDigits: 3, maximumFractionDigits: 3 });
+export function Consensus({ opinions, weights = {}, audit }) {
   return (
     <details className="panel trace votes">
       <summary>
@@ -32,14 +34,26 @@ export function Consensus({ opinions, weights = {} }) {
       <p>
         Сумма вкладов с учётом уверенности и веса равна общему score.
       </p>
+      {Number.isFinite(audit?.weighted_score) && <div className="entry">
+        <p>Итоговый score <b>{signed(audit.weighted_score)}</b> · порог направления ±{fmt(audit.threshold)} · по score: <b>{translate(types[audit.score_direction] || audit.score_direction)}</b>.</p>
+        <p>Голоса: {Object.entries(types).map(([key, label]) => `${translate(label)} ${opinions.filter((o) => o.signal === key).length}`).join(" · ")} · координатор предложил {translate(types[audit.coordinator_signal] || audit.coordinator_signal)} · итог {translate(types[audit.final_signal] || audit.final_signal)}.</p>
+        {audit.checks?.map((check) => <p key={check.name}>
+          {translate(({ score_threshold: "Порог score", analyst_support: "Поддержка аналитиков", no_high_conflict: "Нет критического противоречия" })[check.name] || check.name)}: <b>{translate(check.required ? check.passed ? "Пройдена" : "Не пройдена" : "Не требовалась")}</b>
+        </p>)}
+        {audit.high_conflicts?.length > 0 && <p>Критические противоречия: {audit.high_conflicts.join(" · ")}</p>}
+        {audit.profile_block && <p>Фильтр профиля риска: {audit.profile_block}</p>}
+      </div>}
       {opinions.map((o) => {
-        const contribution = (o.signal === "BUY" ? 1 : o.signal === "SELL" ? -1 : 0) * o.confidence * (weights[o.agent] ?? 1) / (opinions.length || 1);
+        const weight = weights[o.agent] ?? 1;
+        const contribution = scoreValues[o.signal] * o.confidence * weight / (opinions.length || 1);
         return <div key={o.agent} className="voteLine">
           <b>{names[o.agent] || o.agent}</b>
           <span>{o.signal}</span>
-          <span>Вклад в итоговый score: {contribution.toLocaleString(document.documentElement.lang === "en" ? "en-US" : "ru-RU", { signDisplay: "always", minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
+          <span>Оценка голоса {signed(scoreValues[o.signal])}</span>
+          <span>Уверенность {pct(100 * o.confidence)}</span>
+          <span>Исторический вес {fmt(weight)}×</span>
+          <b>Вклад {signed(contribution)}</b>
           <meter min="0" max="1" value={o.confidence} />
-          {pct(100 * o.confidence)}
         </div>;
       })}
     </details>

@@ -183,6 +183,7 @@ class WebTests(unittest.TestCase):
             job = self.run_job(snapshot=dict(symbol="TEST", price=100, pe=7), auto_collect=True)
         source.assert_called_once_with("TEST")
         self.assertEqual(job["state"], "done")
+        self.assertEqual(job["report"]["execution"]["score_audit"]["coordinator_signal"], "BUY")
         self.assertIn({"pe":7, "sector_pe":12},[r["metrics"] for r in job["report"]["opinions"]])
 
     def test_daily_limit(self):
