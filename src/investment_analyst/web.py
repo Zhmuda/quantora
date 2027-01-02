@@ -37,7 +37,7 @@ from investment_analyst.analysis import intelligence
 from investment_analyst.analysis import discovery
 from investment_analyst.data import economy, tape
 from investment_analyst.data.tinvest import neo as is_neo
-from investment_analyst.env import load_openrouter_env, load_sandbox_env, load_news_env, _load
+from investment_analyst.env import load_openrouter_env, load_sandbox_env, load_tinvest_env, load_news_env, _load
 from investment_analyst.ai.llm import LLMCoordinator
 from investment_analyst.persistence.memory import ForecastMemory, today
 from investment_analyst.domain.models import MarketSnapshot
@@ -60,6 +60,7 @@ from investment_analyst.data.tinvest import TInvestMarketDataAdapter, UnknownTic
 
 load_openrouter_env()
 load_sandbox_env()
+load_tinvest_env()
 load_news_env()
 _load(Path(".env"), {"QUANTORA_ADMIN_PASSWORD", "QUANTORA_DAILY_ALERT_USD"})
 

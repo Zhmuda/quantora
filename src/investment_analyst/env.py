@@ -11,6 +11,10 @@ def load_sandbox_env(path=Path(".env")):
     _load(path, {"T_INVEST_SANDBOX_TOKEN"})
 
 
+def load_tinvest_env(path=Path(".env")):
+    _load(path, {"TINVEST_TOKEN"})
+
+
 def _load(path, keys):
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()

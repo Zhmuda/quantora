@@ -30,3 +30,14 @@ class EnvTests(unittest.TestCase):
             self.assertEqual(TInvestMarketDataAdapter().token, "sandbox")
             with self.assertRaises(ValueError):
                 TInvestMarketDataAdapter(production=True)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_production_token_is_loaded_separately(self):
+        from investment_analyst.env import load_tinvest_env
+        from investment_analyst.data.tinvest import TInvestMarketDataAdapter
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / ".env"
+            path.write_text("TINVEST_TOKEN=production\nT_INVEST_SANDBOX_TOKEN=sandbox")
+            load_tinvest_env(path)
+            self.assertEqual(TInvestMarketDataAdapter(production=True).token, "production")
+            self.assertEqual(TInvestMarketDataAdapter().token, "production")

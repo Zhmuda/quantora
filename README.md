@@ -164,7 +164,7 @@ PYTHONPATH=src python3 -m investment_analyst.persistence.memory --settle 1 125.5
 
 ## Дневные данные T-Invest
 
-Python 3.11+. Для песочницы укажите T_INVEST_SANDBOX_TOKEN в .env. Рабочий контур читает только TINVEST_TOKEN из окружения процесса. Для TLS используется отдельный корневой сертификат НУЦ в tinvest-root.pem.
+Python 3.11+. Для песочницы укажите T_INVEST_SANDBOX_TOKEN в .env. Рабочий контур загружает TINVEST_TOKEN из .env или окружения процесса. Для TLS используется отдельный корневой сертификат НУЦ в tinvest-root.pem.
 
 ```bash
 PYTHONPATH=src python3 -m investment_analyst.data.tinvest SBER --class-code TQBR
