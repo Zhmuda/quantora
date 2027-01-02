@@ -362,7 +362,8 @@ class LLMCoordinator:
                                {**context, "score": score}, DECISION)
             signal = Signal(result["signal"])
             direction = Signal.BUY if score >= .10 else Signal.SELL if score <= -.10 else Signal.HOLD
-            if risk and signal == Signal.HOLD and direction != Signal.HOLD:
+            overridden = risk and signal == Signal.HOLD and direction != Signal.HOLD
+            if overridden:
                 signal = direction
             self.proposed = signal.value
             if risk:
@@ -404,8 +405,16 @@ class LLMCoordinator:
             checks = tuple(result["required_checks"]) + tuple(c.question for c in conflicts)
             if risk:
                 checks += risk.checks
-            return conclusion(snapshot.symbol, signal, result["confidence"], score,
-                                        result["thesis"], conflicts, checks, tuple(opinions))
+            confidence = result["confidence"]
+            thesis = result["thesis"]
+            if overridden:
+                confidence = round(sum(o.confidence * weights[o.agent] for o in opinions
+                                       if o.signal == signal) / len(opinions), 2)
+                thesis = (f"Координатор воздержался, но {sum(o.signal == signal for o in opinions)} из "
+                          f"{len(opinions)} аналитиков поддержали {signal.value}; "
+                          f"взвешенный score {score:+.3f}. " + result["thesis"])
+            return conclusion(snapshot.symbol, signal, confidence, score,
+                                        thesis, conflicts, checks, tuple(opinions))
         except (RuntimeError, ValueError) as exc:
             self.failed = True
             reason = f"{role}: {exc}"

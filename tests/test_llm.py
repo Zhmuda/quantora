@@ -86,10 +86,12 @@ class LLMTests(unittest.TestCase):
         risk = dict(severity="high", data_quality="sufficient", rationale="Высокая волатильность", checks=["Проверить цену"])
         self.http.side_effect = [response(x) for x in
                                  (OP, neutral, neutral, {"conflicts": []}, turn, turn, risk,
-                                  dict(FINAL, signal="HOLD"))]
+                                  dict(FINAL, signal="HOLD", confidence=0))]
         team = LLMCoordinator(self.client, rounds=1, profile="aggressive")
         result = team.evaluate(demo_snapshot())
         self.assertEqual(result.signal, Signal.BUY)
+        self.assertGreater(result.confidence, 0)
+        self.assertIn("Координатор воздержался", result.thesis)
         self.assertEqual(team.profile_signals,
                          dict(conservative="HOLD", balanced="HOLD", aggressive="BUY"))
 
