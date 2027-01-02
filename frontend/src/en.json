@@ -908,6 +908,8 @@
   "Рост": "Up",
   "Снижение": "Down",
   "Голоса аналитиков": "Analyst votes",
+  "Сумма вкладов с учётом уверенности и веса равна общему score.": "The contributions add up to the overall score, accounting for confidence and weight.",
+  "Вклад в итоговый score:": "Contribution to final score:",
   "Каждый аналитик даёт один голос. Координатор отдельно учитывает уверенность, прошлые ошибки и риск.": "Each analyst has one vote. The coordinator also considers confidence, past errors and risk.",
   "Рейтинг агентов": "Agent ranking",
   "Верные направления BUY и SELL среди проверенных прогнозов по роли и фактической модели. Малую выборку стоит оценивать осторожно.": "Correct BUY and SELL calls among verified forecasts by role and actual model. Interpret small samples with care.",

@@ -69,6 +69,12 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(result.signal, Signal.HOLD)
         self.assertEqual(result.conflicts[0].severity, "high")
         self.assertIn("coordinator", result.thesis)
+        self.assertIn("противоречие высокого приоритета", result.thesis)
+
+    def test_rejected_direction_explains_score_mismatch(self):
+        result = self.run_team(final=dict(FINAL, signal="SELL"))
+        self.assertTrue(self.team.failed)
+        self.assertIn("score +0.800 не достигает порога 0.10 в пользу SELL", result.thesis)
 
     def test_moderate_directional_score_is_not_forced_to_hold(self):
         balanced = dict(OP, signal="HOLD", confidence=.6)

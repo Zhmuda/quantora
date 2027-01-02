@@ -17,7 +17,7 @@ const pct = (n) =>
     : n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 2 }) + "%";
 const fmt = (n) =>
   n == null ? "—" : n.toLocaleString((document.documentElement.lang === "en" ? "en-US" : "ru-RU"), { maximumFractionDigits: 3 });
-export function Consensus({ opinions }) {
+export function Consensus({ opinions, weights = {} }) {
   return (
     <details className="panel trace votes">
       <summary>
@@ -30,17 +30,18 @@ export function Consensus({ opinions }) {
         ))}
       </summary>
       <p>
-        Каждый аналитик даёт один голос. Координатор отдельно учитывает
-        уверенность, прошлые ошибки и риск.
+        Сумма вкладов с учётом уверенности и веса равна общему score.
       </p>
-      {opinions.map((o) => (
-        <div key={o.agent} className="voteLine">
+      {opinions.map((o) => {
+        const contribution = (o.signal === "BUY" ? 1 : o.signal === "SELL" ? -1 : 0) * o.confidence * (weights[o.agent] ?? 1) / (opinions.length || 1);
+        return <div key={o.agent} className="voteLine">
           <b>{names[o.agent] || o.agent}</b>
           <span>{o.signal}</span>
+          <span>Вклад в итоговый score: {contribution.toLocaleString(document.documentElement.lang === "en" ? "en-US" : "ru-RU", { signDisplay: "always", minimumFractionDigits: 3, maximumFractionDigits: 3 })}</span>
           <meter min="0" max="1" value={o.confidence} />
           {pct(100 * o.confidence)}
-        </div>
-      ))}
+        </div>;
+      })}
     </details>
   );
 }

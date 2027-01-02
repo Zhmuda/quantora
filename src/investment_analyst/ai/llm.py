@@ -397,11 +397,17 @@ class LLMCoordinator:
                     return conclusion(snapshot.symbol, Signal.HOLD, 0, score, self.block + " " + risk.rationale,
                                       conflicts, tuple(result["required_checks"]) + risk.checks +
                                       tuple(c.question for c in conflicts), tuple(opinions))
-            if signal != Signal.HOLD and (signal.score * score < .10 or
-                                          (result["signal"] != signal.value and not any(
-                                              o.signal == signal and o.confidence > 0 for o in opinions)) or
-                                          (result["signal"] == signal.value and any(c.severity == "high" for c in conflicts))):
-                raise ValueError("Сигнал не прошёл проверку согласованности")
+            if signal != Signal.HOLD:
+                failures = []
+                if signal.score * score < .10:
+                    failures.append(f"взвешенный score {score:+.3f} не достигает порога 0.10 в пользу {signal.value}")
+                if result["signal"] != signal.value and not any(
+                        o.signal == signal and o.confidence > 0 for o in opinions):
+                    failures.append(f"ни один аналитик не поддержал направление {signal.value}")
+                if result["signal"] == signal.value and any(c.severity == "high" for c in conflicts):
+                    failures.append("критик оставил неразрешённое противоречие высокого приоритета")
+                if failures:
+                    raise ValueError("Проверка согласованности не пройдена: " + "; ".join(failures))
             checks = tuple(result["required_checks"]) + tuple(c.question for c in conflicts)
             if risk:
                 checks += risk.checks
