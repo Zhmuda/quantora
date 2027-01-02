@@ -56,7 +56,7 @@ def run_one(web):
     with web.lock:
         if sum(item["state"] == "running" for item in web.jobs.values()) >= web.MAX_PARALLEL:
             return None
-    provider = web.TInvestMarketDataAdapter(production=True)
+    provider = web.TInvestMarketDataAdapter()
     available = {row["ticker"] for row in provider.shares() if row.get("classCode") == "TQBR"}
     symbols = tuple(symbol for symbol in SYMBOLS if symbol in available)
     symbol, horizon, state = next_run(state, symbols)
@@ -66,7 +66,7 @@ def run_one(web):
     quote = provider.fetch(symbol)
     snapshot = web.checked_snapshot(web.Snapshot(**web.asdict(quote.snapshot)))
     run = web.Run(profile="aggressive", rounds=2, adaptive=True, auto_collect=True,
-                  production=True, horizon=horizon, use_history=True, snapshot=snapshot,
+                  production=False, horizon=horizon, use_history=True, snapshot=snapshot,
                   models=web.defaults.copy())
     client = web.OpenRouterClient(models=web.OpenRouterModels(**run.models))
     key = uuid4().hex
